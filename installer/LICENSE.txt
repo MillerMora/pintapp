@@ -1,0 +1,11 @@
+LICENCIA Y CONDICIONES DE USO DE PINTAPP
+
+Antes de continuar, lea y acepte estas condiciones:
+
+1. Este instalador instala Pintapp y sus componentes de software de terceros.
+2. Los componentes de terceros conservan sus propias licencias. Sus textos de licencia y avisos deben acompañar la distribucion final cuando corresponda.
+3. La instalacion de Pintapp no concede derechos sobre tipografias, imagenes, marcas ni otros recursos de terceros.
+4. Las tipografias de frontend/fonts no se incluyen en esta primera compilacion porque los archivos de licencia encontrados restringen la redistribucion o el uso comercial. Solo se podran incorporar cuando se acrediten los permisos correspondientes.
+5. El usuario debe contar con permisos para instalar software en el equipo.
+
+Al continuar, usted confirma que ha leido y acepta estas condiciones.
