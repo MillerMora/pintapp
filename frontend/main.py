@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -36,6 +36,138 @@ panel_carro = None
 contenido_carro = None
 ancho_carro = 0
 posicion_x = 0
+animacion_carro_id = None
+modo_tema = "claro"
+variable_modo_tema = tk.StringVar(value=modo_tema)
+
+TEMAS = {
+    "claro": {
+        "fondo": "#eeeeee",
+        "superficie": "white",
+        "texto": "#222222",
+        "camara": "#d3d3d3",
+        "encabezado": "#333333",
+        "columnas": "#cccccc",
+        "acento": "magenta3",
+    },
+    "oscuro": {
+        "fondo": "#202124",
+        "superficie": "#303134",
+        "texto": "#f1f3f4",
+        "camara": "#18191a",
+        "encabezado": "#171717",
+        "columnas": "#424448",
+        "acento": "#c2188b",
+    },
+}
+
+
+def color_tema(nombre):
+    return TEMAS[modo_tema][nombre]
+
+
+estilo_catalogo = ttk.Style(ventana)
+estilo_catalogo.theme_use("clam")
+
+
+def actualizar_estilo_barra_catalogo(tema):
+    estilo_catalogo.configure(
+        "Catalogo.Vertical.TScrollbar",
+        background=tema["superficie"],
+        troughcolor=tema["fondo"],
+        bordercolor=tema["superficie"],
+        arrowcolor=tema["texto"],
+        lightcolor=tema["superficie"],
+        darkcolor=tema["superficie"],
+        borderwidth=0,
+        relief="flat"
+    )
+    estilo_catalogo.map(
+        "Catalogo.Vertical.TScrollbar",
+        background=[
+            ("active", tema["columnas"]),
+            ("!active", tema["superficie"])
+        ]
+    )
+
+
+actualizar_estilo_barra_catalogo(TEMAS[modo_tema])
+
+
+def aplicar_tema(modo):
+    global modo_tema
+    modo_tema = modo
+    variable_modo_tema.set(modo)
+    tema = TEMAS[modo]
+    fondos = {
+        "#eeeeee": tema["fondo"],
+        "#202124": tema["fondo"],
+        "white": tema["superficie"],
+        "#303134": tema["superficie"],
+        "#d3d3d3": tema["camara"],
+        "#18191a": tema["camara"],
+        "#333333": tema["encabezado"],
+        "#171717": tema["encabezado"],
+        "#cccccc": tema["columnas"],
+        "#424448": tema["columnas"],
+    }
+
+    def actualizar_widget(widget):
+        fondo_actual = (
+            str(widget.cget("bg")).lower()
+            if "bg" in widget.keys()
+            else ""
+        )
+        if isinstance(widget, tk.Frame):
+            if not getattr(widget, "_preservar_color_fondo", False):
+                widget.configure(
+                    bg=fondos.get(fondo_actual, tema["superficie"])
+                )
+        elif isinstance(widget, tk.Label):
+            widget.configure(
+                bg=fondos.get(fondo_actual, tema["superficie"]),
+                fg=(
+                    "white"
+                    if str(widget.cget("fg")).lower() in {"white", "#ffffff"}
+                    else tema["texto"]
+                )
+            )
+        elif isinstance(widget, tk.Button):
+            if fondo_actual in {"magenta3", "#c2188b"}:
+                fondo = tema["acento"]
+            elif fondo_actual in {"#333333", "#171717"}:
+                fondo = tema["encabezado"]
+            elif fondo_actual in {"#a8dfae", "#efa3a3"}:
+                fondo = fondo_actual
+            else:
+                fondo = tema["superficie"]
+            widget.configure(
+                bg=fondo,
+                fg=(
+                    "white"
+                    if str(widget.cget("fg")).lower() in {"white", "#ffffff"}
+                    else tema["texto"]
+                )
+            )
+        elif isinstance(widget, tk.Canvas):
+            widget.configure(
+                bg=fondos.get(fondo_actual, tema["superficie"])
+            )
+
+        for hijo in widget.winfo_children():
+            actualizar_widget(hijo)
+
+    ventana.configure(bg=tema["fondo"])
+    actualizar_widget(ventana)
+    area_catalogo.configure(bg=tema["superficie"])
+    actualizar_estilo_barra_catalogo(tema)
+    menu_ajustes.configure(
+        bg=tema["superficie"],
+        fg=tema["texto"],
+        activebackground=tema["columnas"],
+        activeforeground=tema["texto"],
+        selectcolor=tema["superficie"]
+    )
 
 
 # ==========================================
@@ -80,6 +212,78 @@ def obtener_modelo_pose():
     return ruta_modelo
 
 
+def detectar_camaras():
+    camaras = []
+    for indice in range(10):
+        captura = cv2.VideoCapture(indice, cv2.CAP_DSHOW)
+        if captura.isOpened():
+            camaras.append(indice)
+        captura.release()
+    return camaras
+
+
+def seleccionar_camara(camaras):
+    if len(camaras) == 1:
+        return camaras[0]
+
+    dialogo = tk.Toplevel(ventana)
+    dialogo.title("Seleccionar cámara")
+    dialogo.configure(bg=color_tema("fondo"))
+    dialogo.resizable(False, False)
+    dialogo.transient(ventana)
+
+    seleccion = tk.IntVar(value=camaras[0])
+    resultado = [None]
+
+    tk.Label(
+        dialogo,
+        text="¿Qué cámara quieres usar?",
+        bg=color_tema("fondo"),
+        fg=color_tema("texto"),
+        font=("Arial", 11, "bold")
+    ).pack(anchor="w", padx=16, pady=(14, 6))
+
+    for numero, indice in enumerate(camaras, start=1):
+        tk.Radiobutton(
+            dialogo,
+            text=f"Cámara {numero}",
+            variable=seleccion,
+            value=indice,
+            bg=color_tema("fondo"),
+            fg=color_tema("texto"),
+            selectcolor=color_tema("superficie"),
+            activebackground=color_tema("fondo"),
+            activeforeground=color_tema("texto")
+        ).pack(anchor="w", padx=16)
+
+    botones = tk.Frame(dialogo, bg=color_tema("fondo"))
+    botones.pack(fill="x", padx=12, pady=12)
+
+    def confirmar_seleccion():
+        resultado[0] = seleccion.get()
+        dialogo.destroy()
+
+    tk.Button(
+        botones,
+        text="Usar cámara",
+        command=confirmar_seleccion,
+        bg=color_tema("acento"),
+        fg="white"
+    ).pack(side="right", padx=4)
+    tk.Button(
+        botones,
+        text="Cancelar",
+        command=dialogo.destroy,
+        bg=color_tema("superficie"),
+        fg=color_tema("texto")
+    ).pack(side="right", padx=4)
+
+    dialogo.protocol("WM_DELETE_WINDOW", dialogo.destroy)
+    dialogo.grab_set()
+    dialogo.wait_window()
+    return resultado[0]
+
+
 def iniciar_camara():
     global captura_camara, detector_pose, camara_activa, marca_tiempo_camara
 
@@ -89,6 +293,18 @@ def iniciar_camara():
             "Instala las dependencias del proyecto con:\n"
             "uv sync"
         )
+        return
+
+    camaras = detectar_camaras()
+    if not camaras:
+        messagebox.showerror(
+            "Cámara no disponible",
+            "No se detectó ninguna cámara disponible."
+        )
+        return
+
+    indice_camara = seleccionar_camara(camaras)
+    if indice_camara is None:
         return
 
     try:
@@ -110,10 +326,9 @@ def iniciar_camara():
         messagebox.showerror("MediaPipe no disponible", str(error))
         return
 
-    captura_camara = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-    if not captura_camara.isOpened():
-        captura_camara.release()
-        captura_camara = None
+    captura = cv2.VideoCapture(indice_camara, cv2.CAP_DSHOW)
+    if not captura.isOpened():
+        captura.release()
         detector_pose.close()
         detector_pose = None
         messagebox.showerror(
@@ -123,10 +338,11 @@ def iniciar_camara():
         )
         return
 
+    captura_camara = captura
     camara_activa = True
     marca_tiempo_camara = 0
     boton_camara.config(text="DETENER CÁMARA")
-    texto_camara.config(text="")
+    texto_camara.config(image="", text="")
     actualizar_camara()
 
 
@@ -143,7 +359,8 @@ def detener_camara():
 
     imagen_camara = None
     texto_camara.config(
-        image="",
+        image=logo_camara_tk or "",
+        compound="top",
         text="Presiona CAMARA para iniciar\nla detección de pose"
     )
     boton_camara.config(text="CAMARA")
@@ -227,7 +444,7 @@ def refrescar_carro():
 
         fila = tk.Frame(
             contenido_carro,
-            bg="#eeeeee",
+            bg=color_tema("fondo"),
             pady=8
         )
 
@@ -241,7 +458,8 @@ def refrescar_carro():
         nombre = tk.Label(
             fila,
             text=ropa["nombre"],
-            bg="#eeeeee",
+            bg=color_tema("fondo"),
+            fg=color_tema("texto"),
             anchor="w",
             width=22,
             font=("Arial", 10)
@@ -254,7 +472,12 @@ def refrescar_carro():
             fila,
             text="✓",
             width=3,
-            bg="#a8dfae" if ropa["estado"] == "aprobado" else "white",
+            bg=(
+                "#a8dfae"
+                if ropa["estado"] == "aprobado"
+                else color_tema("superficie")
+            ),
+            fg=color_tema("texto"),
             command=lambda i=indice: cambiar_estado(i, "aprobado")
         ).grid(row=0, column=1, padx=2)
 
@@ -263,7 +486,12 @@ def refrescar_carro():
             fila,
             text="X",
             width=3,
-            bg="#efa3a3" if ropa["estado"] == "rechazado" else "white",
+            bg=(
+                "#efa3a3"
+                if ropa["estado"] == "rechazado"
+                else color_tema("superficie")
+            ),
+            fg=color_tema("texto"),
             command=lambda i=indice: cambiar_estado(i, "rechazado")
         ).grid(row=0, column=2, padx=2)
 
@@ -272,25 +500,32 @@ def refrescar_carro():
             fila,
             text="-",
             width=3,
+            bg=color_tema("superficie"),
+            fg=color_tema("texto"),
             command=lambda i=indice: eliminar_ropa(i)
         ).grid(row=0, column=3, padx=2)
 
 
 def cerrar_carro():
+    global animacion_carro_id
 
     if panel_carro is None:
         return
 
+    if animacion_carro_id is not None:
+        ventana.after_cancel(animacion_carro_id)
+        animacion_carro_id = None
     deslizar_cerrar()
 
 
 def deslizar_abrir(x):
 
-    global posicion_x
+    global posicion_x, animacion_carro_id
 
     if panel_carro is None:
         return
 
+    animacion_carro_id = None
     posicion_x = min(x + 30, 0)
     panel_carro.place_configure(
         x=posicion_x,
@@ -300,16 +535,20 @@ def deslizar_abrir(x):
     )
 
     if posicion_x < 0:
-        ventana.after(10, lambda: deslizar_abrir(posicion_x))
+        animacion_carro_id = ventana.after(
+            10,
+            lambda: deslizar_abrir(posicion_x)
+        )
 
 
 def deslizar_cerrar():
 
-    global posicion_x
+    global posicion_x, animacion_carro_id
 
     if panel_carro is None:
         return
 
+    animacion_carro_id = None
     posicion_x = max(posicion_x - 30, -ancho_carro)
     panel_carro.place_configure(
         x=posicion_x,
@@ -319,20 +558,34 @@ def deslizar_cerrar():
     )
 
     if posicion_x > -ancho_carro:
-        ventana.after(10, deslizar_cerrar)
+        animacion_carro_id = ventana.after(10, deslizar_cerrar)
     else:
         finalizar_cierre()
 
 
 def finalizar_cierre():
 
-    global panel_carro, contenido_carro
+    global panel_carro, contenido_carro, animacion_carro_id
 
     if panel_carro is not None:
         panel_carro.destroy()
 
     panel_carro = None
     contenido_carro = None
+    animacion_carro_id = None
+
+
+def cerrar_carro_si_hace_clic_fuera(evento):
+    if panel_carro is None:
+        return
+
+    widget = evento.widget
+    while widget is not None:
+        if widget == panel_carro:
+            return
+        widget = getattr(widget, "master", None)
+
+    cerrar_carro()
 
 
 def abrir_carro():
@@ -351,7 +604,12 @@ def abrir_carro():
     posicion_x = -ancho_carro
 
     # Panel integrado en la ventana principal, sin transparencia global.
-    panel_carro = tk.Frame(ventana, bg="white", bd=1, relief="solid")
+    panel_carro = tk.Frame(
+        ventana,
+        bg=color_tema("superficie"),
+        bd=1,
+        relief="solid"
+    )
     panel_carro.place(
         x=posicion_x,
         y=0,
@@ -361,13 +619,13 @@ def abrir_carro():
     panel_carro.lift()
 
     # Encabezado
-    encabezado = tk.Frame(panel_carro, bg="#333333")
+    encabezado = tk.Frame(panel_carro, bg=color_tema("encabezado"))
     encabezado.pack(fill="x")
 
     tk.Label(
         encabezado,
         text="CARRO / LISTA DE ROPA",
-        bg="#333333",
+        bg=color_tema("encabezado"),
         fg="white",
         font=("Arial", 15, "bold")
     ).pack(side="left", padx=15, pady=15)
@@ -375,13 +633,13 @@ def abrir_carro():
     tk.Button(
         encabezado,
         text="X",
-        bg="#333333",
+        bg=color_tema("encabezado"),
         fg="white",
         command=cerrar_carro
     ).pack(side="right", padx=15)
 
     # Columnas de aprobacion
-    columnas = tk.Frame(panel_carro, bg="#cccccc")
+    columnas = tk.Frame(panel_carro, bg=color_tema("columnas"))
     columnas.pack(fill="x", padx=10, pady=5)
 
     columnas.grid_columnconfigure(0, weight=1)
@@ -392,7 +650,8 @@ def abrir_carro():
     tk.Label(
         columnas,
         text="PRENDA",
-        bg="#cccccc",
+        bg=color_tema("columnas"),
+        fg=color_tema("texto"),
         font=("Arial", 9, "bold"),
         anchor="w"
     ).grid(row=0, column=0, sticky="ew", padx=5)
@@ -400,23 +659,29 @@ def abrir_carro():
     tk.Label(
         columnas,
         text="OK",
-        bg="#cccccc"
+        bg=color_tema("columnas"),
+        fg=color_tema("texto")
     ).grid(row=0, column=1)
 
     tk.Label(
         columnas,
         text="NO",
-        bg="#cccccc"
+        bg=color_tema("columnas"),
+        fg=color_tema("texto")
     ).grid(row=0, column=2)
 
     tk.Label(
         columnas,
         text="DEL",
-        bg="#cccccc"
+        bg=color_tema("columnas"),
+        fg=color_tema("texto")
     ).grid(row=0, column=3)
 
     # Contenido de la lista
-    contenido_carro = tk.Frame(panel_carro, bg="white")
+    contenido_carro = tk.Frame(
+        panel_carro,
+        bg=color_tema("superficie")
+    )
     contenido_carro.pack(fill="both", expand=True)
 
     refrescar_carro()
@@ -424,7 +689,7 @@ def abrir_carro():
     tk.Button(
         panel_carro,
         text="CONFIRMAR ROPA A COMPRAR",
-        bg="magenta3",
+        bg=color_tema("acento"),
         fg="white",
         font=("Arial", 11, "bold"),
         command=lambda: print("Ropa confirmada:", carrito)
@@ -434,6 +699,9 @@ def abrir_carro():
     deslizar_abrir(posicion_x)
 
 
+ventana.bind("<Button-1>", cerrar_carro_si_hace_clic_fuera, add="+")
+
+
 # ==========================================
 # ENCABEZADO PRINCIPAL
 # ==========================================
@@ -441,12 +709,53 @@ def abrir_carro():
 encabezado = tk.Frame(ventana, bg="#eeeeee")
 encabezado.pack(fill="x", padx=15, pady=10)
 
+barra_superior = tk.Frame(encabezado, bg="#eeeeee")
+barra_superior.pack(fill="x")
+
 tk.Button(
-    encabezado,
+    barra_superior,
     text="☰ CARRO / LISTA",
     font=("Arial", 11, "bold"),
     command=abrir_carro
 ).pack(side="left")
+
+menu_ajustes = tk.Menu(
+    ventana,
+    tearoff=False,
+    bg=color_tema("superficie"),
+    fg=color_tema("texto"),
+    selectcolor=color_tema("superficie")
+)
+menu_ajustes.add_radiobutton(
+    label="Modo claro",
+    variable=variable_modo_tema,
+    value="claro",
+    command=lambda: aplicar_tema("claro")
+)
+menu_ajustes.add_radiobutton(
+    label="Modo oscuro",
+    variable=variable_modo_tema,
+    value="oscuro",
+    command=lambda: aplicar_tema("oscuro")
+)
+
+
+def abrir_ajustes():
+    try:
+        menu_ajustes.tk_popup(
+            boton_ajustes.winfo_rootx(),
+            boton_ajustes.winfo_rooty() + boton_ajustes.winfo_height()
+        )
+    finally:
+        menu_ajustes.grab_release()
+
+
+boton_ajustes = tk.Button(
+    barra_superior,
+    text="⚙ Ajustes",
+    command=abrir_ajustes
+)
+boton_ajustes.pack(side="right")
 
 try:
     logo = Image.open(IMG_DIR / "Pintapp_TXT.png")
@@ -506,12 +815,23 @@ camara = tk.Frame(
 
 camara.pack(fill="both", expand=True, padx=15, pady=10)
 
+try:
+    logo_camara = Image.open(IMG_DIR / "pintapp_oficial.png")
+    logo_camara.thumbnail((160, 160), Image.Resampling.LANCZOS)
+    logo_camara_tk = ImageTk.PhotoImage(logo_camara)
+except (FileNotFoundError, OSError) as error:
+    print(f"No se pudo cargar el logo de la cámara: {error}")
+    logo_camara_tk = None
+
 texto_camara = tk.Label(
     camara,
     text="Presiona CAMARA para iniciar\nla detección de pose",
     bg="#d3d3d3",
+    image=logo_camara_tk or "",
+    compound="top",
     font=("Arial", 14)
 )
+texto_camara.image = logo_camara_tk
 texto_camara.pack(expand=True)
 
 boton_camara = tk.Button(
@@ -567,11 +887,13 @@ lienzo_catalogo = tk.Canvas(
 )
 lienzo_catalogo.grid(row=0, column=0, sticky="nsew")
 
-barra_catalogo = tk.Scrollbar(
+barra_catalogo = ttk.Scrollbar(
     area_catalogo,
     orient="vertical",
-    command=lienzo_catalogo.yview
+    command=lienzo_catalogo.yview,
+    style="Catalogo.Vertical.TScrollbar"
 )
+area_catalogo.grid_columnconfigure(1, minsize=barra_catalogo.winfo_reqwidth())
 lienzo_catalogo.configure(yscrollcommand=barra_catalogo.set)
 
 contenido_catalogo = tk.Frame(lienzo_catalogo, bg="white")
@@ -648,7 +970,7 @@ ropas = {
 
 def desplegar_categoria(boton, panel):
 
-    if panel.winfo_ismapped():
+    if panel.winfo_manager() == "pack":
         panel.pack_forget()
         boton.config(text="▼")
 
@@ -666,12 +988,14 @@ for categoria, prendas in ropas.items():
     fila = tk.Frame(bloque, bg="white")
     fila.pack(fill="x")
 
-    tk.Label(
+    etiqueta_categoria = tk.Label(
         fila,
         text=categoria,
         bg="white",
-        font=("Arial", 11, "bold")
-    ).pack(side="left")
+        font=("Arial", 11, "bold"),
+        cursor="hand2"
+    )
+    etiqueta_categoria.pack(side="left")
 
     # Panel de prendas debajo del nombre
     panel = tk.Frame(bloque, bg="#eeeeee")
@@ -687,6 +1011,16 @@ for categoria, prendas in ropas.items():
     boton.config(
         command=lambda b=boton, p=panel:
         desplegar_categoria(b, p)
+    )
+
+    fila.configure(cursor="hand2")
+    fila.bind(
+        "<Button-1>",
+        lambda _evento, b=boton, p=panel: desplegar_categoria(b, p)
+    )
+    etiqueta_categoria.bind(
+        "<Button-1>",
+        lambda _evento, b=boton, p=panel: desplegar_categoria(b, p)
     )
 
     # Cuadros horizontales de prendas
@@ -708,6 +1042,7 @@ for categoria, prendas in ropas.items():
             width=55,
             height=55
         )
+        muestra._preservar_color_fondo = True
 
         muestra.pack(padx=5, pady=5)
         muestra.pack_propagate(False)
