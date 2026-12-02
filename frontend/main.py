@@ -30,6 +30,7 @@ detector_pose = None
 camara_activa = False
 imagen_camara = None
 marca_tiempo_camara = 0
+temporizador_camara_id = None
 
 carrito = []
 panel_carro = None
@@ -285,7 +286,7 @@ def seleccionar_camara(camaras):
 
 
 def iniciar_camara():
-    global captura_camara, detector_pose, camara_activa, marca_tiempo_camara
+    global temporizador_camara_id
 
     if cv2 is None or mp is None:
         messagebox.showerror(
@@ -307,6 +308,39 @@ def iniciar_camara():
     if indice_camara is None:
         return
 
+    boton_camara.config(text="CANCELAR")
+    texto_camara.config(
+        image="",
+        text="La cámara se activará en 5 segundos.\nPrepárate."
+    )
+    temporizador_camara_id = ventana.after(
+        1000,
+        lambda: cuenta_regresiva_camara(indice_camara, 4)
+    )
+
+
+def cuenta_regresiva_camara(indice_camara, segundos):
+    global temporizador_camara_id
+
+    temporizador_camara_id = None
+    if segundos == 0:
+        activar_camara(indice_camara)
+        return
+
+    texto_camara.config(
+        image="",
+        text=f"La cámara se activará en {segundos} segundos.\nPrepárate."
+    )
+    temporizador_camara_id = ventana.after(
+        1000,
+        lambda: cuenta_regresiva_camara(indice_camara, segundos - 1)
+    )
+
+
+def activar_camara(indice_camara):
+    global captura_camara, detector_pose, camara_activa, marca_tiempo_camara
+
+    texto_camara.config(image="", text="Iniciando cámara...")
     try:
         ruta_modelo = obtener_modelo_pose()
         opciones_pose = mp.tasks.vision.PoseLandmarkerOptions(
@@ -323,14 +357,14 @@ def iniciar_camara():
             opciones_pose
         )
     except (OSError, RuntimeError, ValueError) as error:
+        detener_camara()
         messagebox.showerror("MediaPipe no disponible", str(error))
         return
 
     captura = cv2.VideoCapture(indice_camara, cv2.CAP_DSHOW)
     if not captura.isOpened():
         captura.release()
-        detector_pose.close()
-        detector_pose = None
+        detener_camara()
         messagebox.showerror(
             "Cámara no disponible",
             "No se pudo abrir la cámara. Verifica que esté conectada y "
@@ -348,6 +382,11 @@ def iniciar_camara():
 
 def detener_camara():
     global captura_camara, detector_pose, camara_activa, imagen_camara
+    global temporizador_camara_id
+
+    if temporizador_camara_id is not None:
+        ventana.after_cancel(temporizador_camara_id)
+        temporizador_camara_id = None
 
     camara_activa = False
     if captura_camara is not None:
@@ -368,6 +407,8 @@ def detener_camara():
 
 def alternar_camara():
     if camara_activa:
+        detener_camara()
+    elif temporizador_camara_id is not None:
         detener_camara()
     else:
         iniciar_camara()
@@ -806,6 +847,16 @@ tk.Label(
     font=("Arial", 14, "bold")
 ).pack(pady=15)
 
+boton_camara = tk.Button(
+    centro,
+    text="CAMARA",
+    bg="magenta3",
+    fg="white",
+    font=("Arial", 14, "bold"),
+    command=alternar_camara
+)
+boton_camara.pack(side="bottom", pady=10)
+
 camara = tk.Frame(
     centro,
     bg="#d3d3d3",
@@ -833,17 +884,6 @@ texto_camara = tk.Label(
 )
 texto_camara.image = logo_camara_tk
 texto_camara.pack(expand=True)
-
-boton_camara = tk.Button(
-    centro,
-    text="CAMARA",
-    bg="magenta3",
-    fg="white",
-    font=("Arial", 14, "bold"),
-    command=alternar_camara
-)
-boton_camara.pack(pady=10)
-
 
 def cerrar_aplicacion():
     detener_camara()
