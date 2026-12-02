@@ -1,15 +1,46 @@
 from dataclasses import dataclass
 
-from backend.model.enums import GenerationStatus
+from backend.model.catalog import Garment
+from backend.model.enums import BodyZone, GenerationStatus
 from backend.model.session import FittingItem, ProcessedPhoto
 
 
 @dataclass(frozen=True, slots=True)
 class GenerationInput:
-    """Foto de entrada y prendas (ya ordenadas por capa de dibujo)."""
+    """Instantánea de lo que el cliente eligió al presionar "finalizar"."""
 
     photo: ProcessedPhoto
-    items: tuple[FittingItem, ...]
+    items: tuple[FittingItem, ...]  # ya ordenadas por capa (de adentro hacia afuera)
+
+
+# ---- Lo que recibe un generador de imágenes (independiente del proveedor) ----
+@dataclass(frozen=True, slots=True)
+class ReferenceImage:
+    data: bytes
+    media_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class TryOnItem:
+    garment: Garment
+    zone: BodyZone
+    image: ReferenceImage
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationRequest:
+    """Pedido completo para la IA.
+
+    El orden importa: el prompt se refiere a "Image 1" (la persona) y a "Image 2..N"
+    (las prendas, en el mismo orden de ``items``). Cada proveedor debe enviar las
+    imágenes en ese orden.
+    """
+
+    person: ReferenceImage
+    items: tuple[TryOnItem, ...]
+    prompt: str
+    scenario: str
+    aspect_ratio: str  # por ejemplo "3:4"; el proveedor lo usa si lo soporta
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +63,7 @@ class GenerationJob:
     result: GeneratedImage | None = None
     error_code: str | None = None
     error_message: str | None = None
+    error_retryable: bool = True
 
 
 @dataclass(frozen=True, slots=True)

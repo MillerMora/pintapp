@@ -14,6 +14,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from backend.model.errors import InvalidPhotoError
 from backend.model.session import ProcessedPhoto
+from backend.service.images import flatten_to_rgb
 
 _ALLOWED_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
 
@@ -58,7 +59,7 @@ def process_photo(raw: bytes, rules: PhotoRules) -> ProcessedPhoto:
         with Image.open(io.BytesIO(raw)) as decoded:
             decoded.load()
             oriented = ImageOps.exif_transpose(decoded)
-            image = _flatten_to_rgb(oriented)
+            image = flatten_to_rgb(oriented)
     except InvalidPhotoError:
         raise
     except UnidentifiedImageError as exc:  # no es una imagen reconocible
@@ -70,18 +71,6 @@ def process_photo(raw: bytes, rules: PhotoRules) -> ProcessedPhoto:
     out = io.BytesIO()
     image.save(out, format="JPEG", quality=rules.jpeg_quality, optimize=True)  # sin EXIF
     return ProcessedPhoto(data=out.getvalue(), width=image.width, height=image.height)
-
-
-def _flatten_to_rgb(image: Image.Image) -> Image.Image:
-    has_alpha = image.mode in ("RGBA", "LA", "PA") or (
-        image.mode == "P" and "transparency" in image.info
-    )
-    if not has_alpha:
-        return image.convert("RGB")
-    rgba = image.convert("RGBA")
-    background = Image.new("RGB", rgba.size, (255, 255, 255))
-    background.paste(rgba, mask=rgba.getchannel("A"))
-    return background
 
 
 class PhotoService:

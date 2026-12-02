@@ -63,14 +63,19 @@ class GarmentNotFoundError(PintappError):
     default_message = "La prenda no existe."
 
 
-class VariantNotFoundError(PintappError):
-    code = "variant_not_found"
-    default_message = "Esa talla no existe para la prenda."
-
-
 class GarmentOutOfStockError(PintappError):
     code = "garment_out_of_stock"
-    default_message = "La prenda no tiene existencias."
+    default_message = "La prenda no está disponible."
+
+
+class GarmentImageMissingError(PintappError):
+    code = "garment_image_missing"
+    default_message = "No se pudo obtener la imagen de una de las prendas."
+
+
+class FittingLimitReachedError(PintappError):
+    code = "fitting_limit_reached"
+    default_message = "Alcanzaste el máximo de prendas para probar a la vez."
 
 
 class UnsupportedCategoryError(PintappError):
@@ -80,7 +85,7 @@ class UnsupportedCategoryError(PintappError):
 
 class ZoneOccupiedError(PintappError):
     code = "zone_occupied"
-    default_message = "Ya hay una prenda en esa zona del cuerpo."
+    default_message = "Ya hay una prenda que ocupa esa zona del cuerpo."
 
 
 class FittingItemNotFoundError(PintappError):
@@ -132,7 +137,25 @@ class RetryLimitReachedError(PintappError):
 
 
 class GenerationFailedError(PintappError):
-    """La lanzan los generadores cuando no logran producir la imagen."""
+    """La lanzan los generadores cuando no logran producir la imagen.
+
+    ``code`` y ``message`` llegan al cliente (el mensaje debe ser seguro y en español);
+    los detalles técnicos van solo a los logs. ``retryable`` indica si tiene sentido
+    volver a intentarlo con los mismos datos.
+    """
 
     code = "generation_failed"
     default_message = "No se pudo generar la imagen."
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        code: str | None = None,
+        retryable: bool = True,
+        **details: object,
+    ) -> None:
+        super().__init__(message, **details)
+        if code:
+            self.code = code
+        self.retryable = retryable

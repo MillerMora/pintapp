@@ -1,22 +1,29 @@
 [project]
 name = "pintapp-backend"
-version = "0.1.0"
+version = "0.2.0"
 description = "Backend (API HTTP) de PintApp: probador virtual de ropa con generación de imágenes por IA."
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    # API
     "fastapi>=0.163",
     "uvicorn[standard]>=0.54",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
     "pillow>=13.0",
-    "sqlalchemy[asyncio]>=2.1",
+    # IA generadora de imágenes (Gemini)
+    "google-genai>=3.6",
+    # Base de datos: SQLAlchemy y un driver por motor, todos instalados para que cambiar
+    # de motor sea solo cambiar PINTAPP_DB_ENGINE.
+    "sqlalchemy>=2.1",
+    "pymysql>=1.2",           # MariaDB y MySQL
+    "cryptography>=45",       # lo necesita PyMySQL para el login de MySQL 8 / MariaDB moderno
+    "psycopg[binary]>=3.3",   # PostgreSQL
+    "oracledb>=3.0",          # Oracle (modo "thin": no requiere Oracle Client)
+    "pymssql>=2.3",           # SQL Server
+    "ibm-db>=3.2",            # IBM Db2
+    "ibm-db-sa>=0.5",         # dialecto de SQLAlchemy para Db2
 ]
-
-[project.optional-dependencies]
-# Drivers de base de datos: instala solo el que corresponda a tu motor.
-postgres = ["psycopg[binary]>=3.3"]
-mariadb = ["asyncmy>=0.2.18"]
 
 [tool.uv]
 # El backend no se empaqueta: se ejecuta directamente desde el repositorio.

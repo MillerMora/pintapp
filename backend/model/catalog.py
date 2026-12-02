@@ -2,34 +2,31 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
-class Variant:
-    """Una combinación vendible de una prenda (por ahora, una talla)."""
-
-    sku: str
-    size: str
-    in_stock: bool
-
-
-@dataclass(frozen=True, slots=True)
 class Garment:
-    id: str
+    """Una prenda o accesorio concreto del catálogo (una fila de la tabla ``prenda``).
+
+    Cada fila tiene una sola talla: la misma prenda en otra talla es otra fila.
+    """
+
+    id: int
     name: str
-    category: str
+    description: str
+    size: str
     color: str
-    color_hex: str
-    variants: tuple[Variant, ...]
-    # Imagen de referencia de la prenda; la usará un generador real. El simulado la ignora.
-    image_url: str | None = None
-
-    @property
-    def in_stock(self) -> bool:
-        return any(v.in_stock for v in self.variants)
-
-    def variant(self, sku: str) -> Variant | None:
-        return next((v for v in self.variants if v.sku == sku), None)
+    price: int
+    available: bool  # "hay en stock": columna ``prenda.estado``
+    categories: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class Category:
     name: str
     garment_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class StoredImage:
+    """Imagen tal como está guardada en la BD (sin validar)."""
+
+    data: bytes
+    declared_type: str | None = None

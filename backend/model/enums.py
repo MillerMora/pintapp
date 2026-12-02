@@ -2,12 +2,19 @@ from enum import StrEnum
 
 
 class BodyZone(StrEnum):
-    """Zona del cuerpo sobre la que va una prenda (una prenda por zona)."""
+    """Zona del cuerpo donde va una prenda o accesorio (solo uno por zona)."""
 
-    HEAD = "head"
+    HEAD = "head"  # gorras, sombreros
+    FACE = "face"  # gafas
+    EARS = "ears"  # aretes
+    NECK = "neck"  # collares, bufandas, corbatas
     UPPER_INNER = "upper_inner"  # camisas, camisetas, buzos
     UPPER_OUTER = "upper_outer"  # chaquetas, abrigos
-    LOWER = "lower"  # pantalones, shorts, faldas
+    FULL_BODY = "full_body"  # vestidos, enterizos (ocupan parte superior e inferior)
+    LOWER = "lower"  # pantalones, faldas, shorts
+    WAIST = "waist"  # cinturones
+    WRIST = "wrist"  # relojes, pulseras
+    HANDS = "hands"  # anillos, guantes
     FEET = "feet"  # zapatos, tenis, botas
 
 

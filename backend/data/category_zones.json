@@ -1,0 +1,15 @@
+{
+  "_comentario": "Asocia los nombres de categoría de la BD (sin importar mayúsculas ni tildes) con la zona del cuerpo donde va la prenda. Si la tienda usa otros nombres, se agregan aquí. Las claves que empiezan con _ se ignoran.",
+  "upper_inner": ["camisa", "camisas", "camiseta", "camisetas", "blusa", "blusas", "buzo", "buzos", "sudadera", "sudaderas", "polo", "polos", "top", "tops", "suéter", "sueter", "sueteres"],
+  "upper_outer": ["chaqueta", "chaquetas", "abrigo", "abrigos", "saco", "sacos", "chaleco", "chalecos", "gabardina", "gabardinas", "blazer", "blazers", "cazadora", "cazadoras"],
+  "lower": ["pantalon", "pantalones", "jean", "jeans", "short", "shorts", "bermuda", "bermudas", "falda", "faldas", "leggins", "leggings"],
+  "full_body": ["vestido", "vestidos", "enterizo", "enterizos", "overol", "overoles", "jumpsuit"],
+  "feet": ["zapato", "zapatos", "tenis", "bota", "botas", "sandalia", "sandalias", "zapatilla", "zapatillas", "calzado", "mocasin", "mocasines"],
+  "head": ["gorra", "gorras", "gorro", "gorros", "sombrero", "sombreros", "cachucha", "cachuchas"],
+  "face": ["gafa", "gafas", "lente", "lentes", "anteojos"],
+  "ears": ["arete", "aretes", "pendiente", "pendientes", "candonga", "candongas"],
+  "neck": ["collar", "collares", "cadena", "cadenas", "bufanda", "bufandas", "corbata", "corbatas", "panuelo", "panuelos", "pañuelo", "pañuelos"],
+  "wrist": ["reloj", "relojes", "pulsera", "pulseras", "manilla", "manillas"],
+  "hands": ["anillo", "anillos", "guante", "guantes"],
+  "waist": ["cinturon", "cinturones", "correa", "correas"]
+}

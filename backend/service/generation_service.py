@@ -19,9 +19,11 @@ from backend.model.errors import (
     FittingEmptyError,
     GenerationFailedError,
     GenerationInProgressError,
+    InventoryUnavailableError,
     JobNotFoundError,
     JobNotReadyError,
     PhotoRequiredError,
+    PintappError,
     QueueFullError,
     RetryLimitReachedError,
     RetryNotAllowedError,
@@ -35,7 +37,9 @@ from backend.model.generation import (
 from backend.model.session import ClientSession
 from backend.port.image_generator import ImageGenerator
 from backend.port.stores import JobStore
-from backend.service.body_zones import RENDER_ORDER
+from backend.service.body_zones import LAYER_ORDER
+from backend.service.images import normalize_output
+from backend.service.try_on import TryOnPreparer
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +54,7 @@ class GenerationService:
         *,
         jobs: JobStore,
         generator: ImageGenerator,
+        preparer: TryOnPreparer,
         workers: int,
         queue_max: int,
         timeout_seconds: float,
@@ -58,6 +63,7 @@ class GenerationService:
     ) -> None:
         self._jobs = jobs
         self._generator = generator
+        self._preparer = preparer
         self._worker_count = workers
         self._queue: asyncio.Queue[str] = asyncio.Queue(maxsize=queue_max)
         self._timeout = timeout_seconds
@@ -97,7 +103,7 @@ class GenerationService:
             raise FittingEmptyError()
         await self._ensure_no_active_job(session.id)
 
-        items = tuple(session.fitting[zone] for zone in RENDER_ORDER if zone in session.fitting)
+        items = tuple(session.fitting[zone] for zone in LAYER_ORDER if zone in session.fitting)
         job = self._new_job(session.id, attempt=1, data=GenerationInput(session.photo, items))
         await self._enqueue(job)
         await self._prune_finished(session.id)
@@ -107,6 +113,8 @@ class GenerationService:
         previous = await self._owned_job(session, job_id)
         if previous.status not in _RETRYABLE:
             raise RetryNotAllowedError(status=previous.status.value)
+        if not previous.error_retryable:  # por ejemplo, clave inválida o foto rechazada por la IA
+            raise RetryNotAllowedError(reason="not_retryable", code=previous.error_code)
         if previous.attempt >= self.max_attempts:
             raise RetryLimitReachedError(max_attempts=self.max_attempts)
         await self._ensure_no_active_job(session.id)
@@ -176,7 +184,11 @@ class GenerationService:
             job=job,
             queue_position=position,
             elapsed_seconds=max(0.0, end - job.created_at),
-            can_retry=job.status in _RETRYABLE and job.attempt < self.max_attempts,
+            can_retry=(
+                job.status in _RETRYABLE
+                and job.error_retryable
+                and job.attempt < self.max_attempts
+            ),
         )
 
     async def _prune_finished(self, session_id: str) -> None:
@@ -213,18 +225,26 @@ class GenerationService:
         timeout = asyncio.timeout(self._timeout)
         try:
             async with timeout:
-                image = await self._generator.generate(job.input)
+                request = await self._preparer.prepare(job.input)
+                image = await self._generator.generate(request)
+                image = await asyncio.to_thread(normalize_output, image)
         except TimeoutError:
             if timeout.expired():
                 self._finish(job, GenerationStatus.TIMED_OUT, "generation_timeout",
                              "La generación tardó demasiado.")
             else:
-                logger.exception("Tiempo agotado interno del generador (trabajo %s)", job.id)
+                logger.exception("Tiempo agotado interno (trabajo %s)", job.id)
                 self._finish(job, GenerationStatus.FAILED, "generation_failed",
                              "No se pudo generar la imagen.")
         except GenerationFailedError as exc:
-            logger.warning("Generación fallida (trabajo %s): %s", job.id, exc.message)
-            self._finish(job, GenerationStatus.FAILED, exc.code, "No se pudo generar la imagen.")
+            logger.warning("Generación fallida (trabajo %s): %s - %s", job.id, exc.code, exc.message)
+            self._finish(job, GenerationStatus.FAILED, exc.code, exc.message,
+                         retryable=exc.retryable)
+        except InventoryUnavailableError as exc:
+            self._finish(job, GenerationStatus.FAILED, exc.code, exc.message, retryable=True)
+        except PintappError as exc:  # por ejemplo, la imagen de una prenda no se pudo leer
+            logger.warning("Generación fallida (trabajo %s): %s", job.id, exc.code)
+            self._finish(job, GenerationStatus.FAILED, exc.code, exc.message, retryable=False)
         except Exception:
             logger.exception("Error inesperado generando la imagen (trabajo %s)", job.id)
             self._finish(job, GenerationStatus.FAILED, "generation_failed",
@@ -242,8 +262,11 @@ class GenerationService:
         status: GenerationStatus,
         error_code: str | None = None,
         error_message: str | None = None,
+        *,
+        retryable: bool = True,
     ) -> None:
         job.status = status
         job.finished_at = self._clock()
         job.error_code = error_code
         job.error_message = error_message
+        job.error_retryable = retryable

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from backend.model.catalog import Garment, Variant
+from backend.model.catalog import Garment
 from backend.model.enums import BodyZone
 
 
@@ -20,7 +20,6 @@ class FittingItem:
 
     garment: Garment
     zone: BodyZone
-    variant: Variant | None = None
 
 
 @dataclass(slots=True)

@@ -70,7 +70,7 @@ class BodySizeLimitMiddleware:
 
 
 class SecurityHeadersMiddleware:
-    """Las respuestas contienen fotos de personas: nunca deben quedar en cachés."""
+    """Las respuestas pueden contener fotos de personas: por defecto no se cachean."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -83,8 +83,8 @@ class SecurityHeadersMiddleware:
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Cache-Control"] = "no-store"
-                headers["X-Content-Type-Options"] = "nosniff"
+                headers.setdefault("Cache-Control", "no-store")
+                headers.setdefault("X-Content-Type-Options", "nosniff")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -114,7 +114,7 @@ def create_app(
     app = FastAPI(
         title="PintApp - Backend",
         version=__version__,
-        description="API del probador virtual de ropa. Fase 1: inventario e IA simulados.",
+        description="API del probador virtual de ropa: catálogo desde la base de datos de la tienda y generación de imágenes con IA.",
         lifespan=lifespan,
         docs_url="/docs" if settings.docs_enabled else None,
         redoc_url=None,

@@ -4,9 +4,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from backend.model.catalog import Category, Garment
+from backend.model.catalog import Category
 from backend.model.generation import JobProgress
 from backend.model.session import FittingItem
+from backend.service.catalog_service import CatalogEntry
 
 
 class ErrorBody(BaseModel):
@@ -21,9 +22,10 @@ class ErrorResponse(BaseModel):
 
 # ---- Sistema ----
 class HealthOut(BaseModel):
-    status: str
+    status: str  # ok | degraded
     version: str
-    database: str  # not_configured | ok | unavailable
+    database: str  # ok | unavailable
+    generator: str  # gemini | simulated
 
 
 # ---- Sesión ----
@@ -57,33 +59,36 @@ class PhotoOut(BaseModel):
 
 
 # ---- Catálogo ----
-class VariantOut(BaseModel):
-    sku: str
-    size: str
-    in_stock: bool
-
-
 class GarmentOut(BaseModel):
-    id: str
+    id: int
     name: str
-    category: str
+    description: str
+    size: str
     color: str
-    color_hex: str
-    image_url: str | None
-    in_stock: bool = Field(description="True si al menos una talla tiene existencias")
-    variants: list[VariantOut]
+    price: int
+    in_stock: bool = Field(description="True si hay existencias (columna prenda.estado)")
+    categories: list[str]
+    zone: str | None = Field(
+        description="Zona del cuerpo donde va; null si su categoría no se puede probar"
+    )
+    tryable: bool = Field(description="False si la prenda no se puede agregar al probador")
+    image_url: str = Field(description="Miniatura JPEG (requiere el mismo X-Session-Token)")
 
     @classmethod
-    def from_domain(cls, garment: Garment) -> "GarmentOut":
+    def from_entry(cls, entry: CatalogEntry) -> "GarmentOut":
+        g = entry.garment
         return cls(
-            id=garment.id,
-            name=garment.name,
-            category=garment.category,
-            color=garment.color,
-            color_hex=garment.color_hex,
-            image_url=garment.image_url,
-            in_stock=garment.in_stock,
-            variants=[VariantOut(sku=v.sku, size=v.size, in_stock=v.in_stock) for v in garment.variants],
+            id=g.id,
+            name=g.name,
+            description=g.description,
+            size=g.size,
+            color=g.color,
+            price=g.price,
+            in_stock=g.available,
+            categories=list(g.categories),
+            zone=entry.zone.value if entry.zone else None,
+            tryable=entry.zone is not None and g.available,
+            image_url=f"/api/v1/catalog/garments/{g.id}/image",
         )
 
 
@@ -105,28 +110,30 @@ class CategoryOut(BaseModel):
 
 # ---- Probador ----
 class FittingAddIn(BaseModel):
-    garment_id: str = Field(min_length=1, max_length=64)
-    sku: str | None = Field(default=None, min_length=1, max_length=64)
-    replace: bool = Field(default=False, description="Reemplazar la prenda que ya ocupa esa zona")
+    garment_id: int = Field(ge=1)
+    replace: bool = Field(
+        default=False, description="Reemplazar las prendas que ocupan o estorban esa zona"
+    )
 
 
 class FittingItemOut(BaseModel):
-    garment_id: str
+    garment_id: int
     name: str
-    category: str
+    categories: list[str]
     zone: str
-    sku: str | None
-    size: str | None
+    size: str
+    color: str
 
     @classmethod
     def from_domain(cls, item: FittingItem) -> "FittingItemOut":
+        g = item.garment
         return cls(
-            garment_id=item.garment.id,
-            name=item.garment.name,
-            category=item.garment.category,
+            garment_id=g.id,
+            name=g.name,
+            categories=list(g.categories),
             zone=item.zone.value,
-            sku=item.variant.sku if item.variant else None,
-            size=item.variant.size if item.variant else None,
+            size=g.size,
+            color=g.color,
         )
 
 
