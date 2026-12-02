@@ -199,62 +199,103 @@ def aplicar_tema(modo):
             contenedor.configure(bg=tema["fondo"])
 
     def aplicar_fondos_estructurales():
-        # Reaplicar los fondos clásicos después de que Tk/CustomTkinter
-        # procese el cambio de apariencia. Esto cubre también el Canvas
-        # y el Frame incrustado que forman el cuerpo del catálogo.
+        # Consultar el modo vigente en cada ejecución. Así, una tarea
+        # diferida nunca repinta el catálogo con el tema anterior.
         if not ventana.winfo_exists():
             return
 
-        ventana.configure(bg=tema["fondo"])
-        encabezado_principal = globals().get("encabezado_principal")
-        barra = globals().get("barra_superior")
-        contenedor_principal = globals().get("principal")
+        tema_actual = TEMAS[modo_tema]
+        ventana.configure(bg=tema_actual["fondo"])
 
-        for contenedor in (
-            encabezado_principal,
-            barra,
-            contenedor_principal
+        for nombre_widget in (
+            "encabezado_principal",
+            "barra_superior",
+            "principal"
         ):
+            contenedor = globals().get(nombre_widget)
             if isinstance(contenedor, tk.Frame):
-                contenedor.configure(bg=tema["fondo"])
+                contenedor.configure(bg=tema_actual["fondo"])
 
-        # Estas tres superficies son el fondo vacío del catálogo.
-        # Deben cambiar juntas; si una queda blanca, se ve como un bloque
-        # claro aunque las categorías ya hayan cambiado al tema oscuro.
-        area_catalogo.configure(
-            bg=tema["superficie"],
-            highlightbackground=tema["superficie"]
-        )
-        lienzo_catalogo.configure(
-            bg=tema["superficie"],
-            highlightbackground=tema["superficie"]
-        )
-        contenido_catalogo.configure(
-            bg=tema["superficie"],
-            highlightbackground=tema["superficie"]
-        )
-        encabezado_principal.configure(bg=tema["fondo"])
-        barra_superior.configure(bg=tema["fondo"])
-        etiqueta_logo.configure(bg=tema["fondo"])
-        principal.configure(bg=tema["fondo"])
-        camara.configure(bg=tema["camara"])
-        texto_camara.configure(
-            bg=tema["camara"],
-            fg=tema["texto"]
-        )
-        actualizar_estilo_barra_catalogo(tema)
-        menu_ajustes.configure(
-            bg=tema["superficie"],
-            fg=tema["texto"],
-            activebackground=tema["columnas"],
-            activeforeground=tema["texto"],
-            selectcolor=tema["superficie"]
-        )
+        logo_actual = globals().get("etiqueta_logo")
+        if logo_actual is not None:
+            logo_actual.configure(bg=tema_actual["fondo"])
+
+        camara_actual = globals().get("camara")
+        if camara_actual is not None:
+            camara_actual.configure(bg=tema_actual["camara"])
+
+        texto_actual = globals().get("texto_camara")
+        if texto_actual is not None:
+            texto_actual.configure(
+                bg=tema_actual["camara"],
+                fg=tema_actual["texto"]
+            )
+
+        # Refrescar todas las capas del catálogo, incluido su contenedor
+        # CTk exterior, el área desplazable, el Canvas y su Frame interno.
+        catalogo_actual = globals().get("catalogo")
+        if catalogo_actual is not None:
+            catalogo_actual.configure(
+                fg_color=tema_actual["superficie"],
+                border_color=tema_actual["columnas"]
+            )
+
+        for nombre_widget in (
+            "area_catalogo",
+            "lienzo_catalogo",
+            "contenido_catalogo"
+        ):
+            superficie = globals().get(nombre_widget)
+            if superficie is not None:
+                opciones = {
+                    "bg": tema_actual["superficie"]
+                }
+                if isinstance(superficie, tk.Canvas):
+                    opciones["highlightbackground"] = tema_actual["superficie"]
+                superficie.configure(**opciones)
+
+        actualizar_estilo_barra_catalogo(tema_actual)
+
+        # Mi Selección: fijar los colores del panel y reconstruir sus filas
+        # con la paleta vigente. El carrito conserva sus prendas y estados.
+        carro_actual = globals().get("panel_carro")
+        contenido_actual_carro = globals().get("contenido_carro")
+        if carro_actual is not None and carro_actual.winfo_exists():
+            carro_actual.configure(
+                fg_color=tema_actual["superficie"],
+                border_color=tema_actual["columnas"]
+            )
+
+            for hijo_panel in carro_actual.winfo_children():
+                if hijo_panel == contenido_actual_carro:
+                    hijo_panel.configure(bg=tema_actual["superficie"])
+                elif isinstance(hijo_panel, tk.Frame):
+                    hijo_panel.configure(bg=tema_actual["columnas"])
+                    for etiqueta_columna in hijo_panel.winfo_children():
+                        if isinstance(etiqueta_columna, tk.Label):
+                            etiqueta_columna.configure(
+                                bg=tema_actual["columnas"],
+                                fg=tema_actual["texto"]
+                            )
+
+            # Rehacer las filas evita conservar colores antiguos en controles
+            # que ya estaban creados cuando se abrió el desplegable.
+            refrescar = globals().get("refrescar_carro")
+            if callable(refrescar) and contenido_actual_carro is not None:
+                refrescar()
+
+        menu = globals().get("menu_ajustes")
+        if menu is not None:
+            menu.configure(
+                bg=tema_actual["superficie"],
+                fg=tema_actual["texto"],
+                activebackground=tema_actual["columnas"],
+                activeforeground=tema_actual["texto"],
+                selectcolor=tema_actual["superficie"]
+            )
 
     aplicar_fondos_estructurales()
-    # Algunos widgets clásicos dentro de contenedores CTk se redibujan
-    # después del evento de apariencia; una segunda pasada evita que
-    # conserven el fondo anterior.
+    # La segunda pasada vuelve a consultar modo_tema, no una copia antigua.
     ventana.after_idle(aplicar_fondos_estructurales)
 
 
@@ -303,12 +344,19 @@ def obtener_modelo_pose():
 
 
 def detectar_camaras():
+    """Detectar cámaras que realmente entreguen al menos un fotograma."""
     camaras = []
-    for indice in range(10):
+    # En Windows, probar muchos índices inexistentes puede bloquear la
+    # interfaz varios segundos. La cámara principal suele estar en el índice 0.
+    for indice in range(5):
         captura = cv2.VideoCapture(indice, cv2.CAP_DSHOW)
-        if captura.isOpened():
-            camaras.append(indice)
-        captura.release()
+        try:
+            if captura.isOpened():
+                lectura_ok, _fotograma = captura.read()
+                if lectura_ok:
+                    camaras.append(indice)
+        finally:
+            captura.release()
     return camaras
 
 
@@ -385,11 +433,32 @@ def iniciar_camara():
         )
         return
 
-    camaras = detectar_camaras()
+    texto_camara.config(image="", text="Buscando cámara disponible...")
+    ventana.update_idletasks()
+
+    try:
+        camaras = detectar_camaras()
+    except Exception as error:
+        texto_camara.config(
+            image=logo_camara_tk or "",
+            text="No se pudo comprobar la cámara.\nInténtalo de nuevo."
+        )
+        messagebox.showerror(
+            "Error al buscar la cámara",
+            f"No se pudo comprobar el dispositivo.\n\nDetalle: {error}"
+        )
+        return
+
     if not camaras:
+        texto_camara.config(
+            image=logo_camara_tk or "",
+            text="No se detectó ninguna cámara disponible."
+        )
         messagebox.showerror(
             "Cámara no disponible",
-            "No se detectó ninguna cámara disponible."
+            "No se detectó ninguna cámara que entregue imagen. "
+            "Comprueba los permisos de Windows y que otra aplicación "
+            "no esté usando la cámara."
         )
         return
 
@@ -445,9 +514,25 @@ def activar_camara(indice_camara):
         detector_pose = mp.tasks.vision.PoseLandmarker.create_from_options(
             opciones_pose
         )
-    except (OSError, RuntimeError, ValueError) as error:
-        detener_camara()
-        messagebox.showerror("MediaPipe no disponible", str(error))
+    except Exception as error:
+        try:
+            detener_camara()
+        except Exception:
+            camara_activa = False
+            if detector_pose is not None:
+                try:
+                    detector_pose.close()
+                except Exception:
+                    pass
+                detector_pose = None
+        texto_camara.config(
+            image=logo_camara_tk or "",
+            text="No se pudo iniciar la detección de pose."
+        )
+        messagebox.showerror(
+            "No se pudo iniciar la cámara",
+            f"Pintapp encontró un error al preparar la detección.\n\nDetalle: {error}"
+        )
         return
 
     captura = cv2.VideoCapture(indice_camara, cv2.CAP_DSHOW)
@@ -1037,8 +1122,55 @@ texto_camara.image = logo_camara_tk
 texto_camara.pack(expand=True)
 
 def cerrar_aplicacion():
-    detener_camara()
-    ventana.destroy()
+    """Cerrar Pintapp liberando recursos y cancelando tareas pendientes."""
+    global captura_camara, detector_pose, camara_activa, imagen_camara
+    global temporizador_camara_id, animacion_carro_id, animacion_catalogo_id
+
+    # Evitar que las animaciones o la cuenta regresiva sigan ejecutándose
+    # mientras se destruye la ventana.
+    for tarea_id in (
+        temporizador_camara_id,
+        animacion_carro_id,
+        animacion_catalogo_id
+    ):
+        if tarea_id is not None:
+            try:
+                ventana.after_cancel(tarea_id)
+            except (tk.TclError, ValueError):
+                pass
+
+    temporizador_camara_id = None
+    animacion_carro_id = None
+    animacion_catalogo_id = None
+    camara_activa = False
+
+    # Liberar primero la cámara y después el detector, sin impedir el cierre
+    # si alguno de los recursos ya se había cerrado o produce una excepción.
+    if captura_camara is not None:
+        try:
+            captura_camara.release()
+        except Exception as error:
+            print(f"Advertencia al liberar la cámara: {error}")
+        finally:
+            captura_camara = None
+
+    if detector_pose is not None:
+        try:
+            detector_pose.close()
+        except Exception as error:
+            print(f"Advertencia al cerrar MediaPipe: {error}")
+        finally:
+            detector_pose = None
+
+    imagen_camara = None
+
+    try:
+        ventana.quit()
+    finally:
+        try:
+            ventana.destroy()
+        except tk.TclError:
+            pass
 
 
 ventana.protocol("WM_DELETE_WINDOW", cerrar_aplicacion)
