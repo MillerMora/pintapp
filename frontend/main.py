@@ -35,9 +35,16 @@ temporizador_camara_id = None
 carrito = []
 panel_carro = None
 contenido_carro = None
+panel_carro_fijo = None
+contenido_carro_fijo = None
 ancho_carro = 0
 posicion_x = 0
 animacion_carro_id = None
+modo_distribucion = None
+catalogo_desplegado = False
+ancho_catalogo_desplegable = 312
+posicion_catalogo = 0
+animacion_catalogo_id = None
 modo_tema = "claro"
 variable_modo_tema = tk.StringVar(value=modo_tema)
 
@@ -181,7 +188,7 @@ def agregar_carro(ropa):
         "estado": None
     })
 
-    if panel_carro is not None:
+    if contenido_carro is not None or contenido_carro_fijo is not None:
         refrescar_carro()
 
 
@@ -468,8 +475,8 @@ def actualizar_camara():
                 cv2.circle(frame_rgb, punto, 4, (255, 0, 0), -1)
 
     imagen = Image.fromarray(frame_rgb)
-    ancho = max(camara.winfo_width(), 1)
-    alto = max(camara.winfo_height(), 1)
+    ancho = max(int(camara.winfo_width() * 0.9), 1)
+    alto = max(int(camara.winfo_height() * 0.9), 1)
     imagen.thumbnail((ancho, alto), Image.Resampling.LANCZOS)
     imagen_camara = ImageTk.PhotoImage(imagen)
     texto_camara.config(image=imagen_camara, text="")
@@ -477,74 +484,133 @@ def actualizar_camara():
 
 
 def refrescar_carro():
+    for contenido in (contenido_carro, contenido_carro_fijo):
+        if contenido is None:
+            continue
 
-    for elemento in contenido_carro.winfo_children():
-        elemento.destroy()
+        for elemento in contenido.winfo_children():
+            elemento.destroy()
 
-    for indice, ropa in enumerate(carrito):
+        for indice, ropa in enumerate(carrito):
+            fila = tk.Frame(
+                contenido,
+                bg=color_tema("fondo"),
+                pady=8
+            )
+            fila.pack(fill="x", padx=10, pady=4)
 
-        fila = tk.Frame(
-            contenido_carro,
-            bg=color_tema("fondo"),
-            pady=8
-        )
+            fila.grid_columnconfigure(0, weight=1)
+            fila.grid_columnconfigure(1, minsize=45)
+            fila.grid_columnconfigure(2, minsize=45)
+            fila.grid_columnconfigure(3, minsize=40)
 
-        fila.pack(fill="x", padx=10, pady=4)
+            nombre = tk.Label(
+                fila,
+                text=ropa["nombre"],
+                bg=color_tema("fondo"),
+                fg=color_tema("texto"),
+                anchor="w",
+                width=16,
+                font=("Arial", 10)
+            )
+            nombre.grid(row=0, column=0, sticky="ew", padx=5)
 
-        fila.grid_columnconfigure(0, weight=1)
-        fila.grid_columnconfigure(1, minsize=45)
-        fila.grid_columnconfigure(2, minsize=45)
-        fila.grid_columnconfigure(3, minsize=40)
+            tk.Button(
+                fila,
+                text="✓",
+                width=3,
+                bg=(
+                    "#a8dfae"
+                    if ropa["estado"] == "aprobado"
+                    else color_tema("superficie")
+                ),
+                fg=color_tema("texto"),
+                command=lambda i=indice: cambiar_estado(i, "aprobado")
+            ).grid(row=0, column=1, padx=2)
 
-        nombre = tk.Label(
-            fila,
-            text=ropa["nombre"],
-            bg=color_tema("fondo"),
-            fg=color_tema("texto"),
-            anchor="w",
-            width=22,
-            font=("Arial", 10)
-        )
+            tk.Button(
+                fila,
+                text="X",
+                width=3,
+                bg=(
+                    "#efa3a3"
+                    if ropa["estado"] == "rechazado"
+                    else color_tema("superficie")
+                ),
+                fg=color_tema("texto"),
+                command=lambda i=indice: cambiar_estado(i, "rechazado")
+            ).grid(row=0, column=2, padx=2)
 
-        nombre.grid(row=0, column=0, sticky="ew", padx=5)
+            tk.Button(
+                fila,
+                text="-",
+                width=3,
+                bg=color_tema("superficie"),
+                fg=color_tema("texto"),
+                command=lambda i=indice: eliminar_ropa(i)
+            ).grid(row=0, column=3, padx=2)
 
-        # Boton aprobado
-        tk.Button(
-            fila,
-            text="✓",
-            width=3,
-            bg=(
-                "#a8dfae"
-                if ropa["estado"] == "aprobado"
-                else color_tema("superficie")
-            ),
-            fg=color_tema("texto"),
-            command=lambda i=indice: cambiar_estado(i, "aprobado")
-        ).grid(row=0, column=1, padx=2)
 
-        # Boton rechazado
-        tk.Button(
-            fila,
-            text="X",
-            width=3,
-            bg=(
-                "#efa3a3"
-                if ropa["estado"] == "rechazado"
-                else color_tema("superficie")
-            ),
-            fg=color_tema("texto"),
-            command=lambda i=indice: cambiar_estado(i, "rechazado")
-        ).grid(row=0, column=2, padx=2)
+def crear_columnas_carro(parent):
+    columnas = tk.Frame(parent, bg=color_tema("columnas"))
+    columnas.pack(fill="x", padx=10, pady=5)
 
-        # Eliminar prenda
-        tk.Button(
-            fila,
-            text="-",
-            width=3,
-            bg=color_tema("superficie"),
-            fg=color_tema("texto"),
-            command=lambda i=indice: eliminar_ropa(i)
-        ).grid(row=0, column=3, padx=2)
+    columnas.grid_columnconfigure(0, weight=1)
+    columnas.grid_columnconfigure(1, minsize=45)
+    columnas.grid_columnconfigure(2, minsize=45)
+    columnas.grid_columnconfigure(3, minsize=40)
+
+    tk.Label(
+        columnas,
+        text="PRENDA",
+        bg=color_tema("columnas"),
+        fg=color_tema("texto"),
+        font=("Arial", 9, "bold"),
+        anchor="w"
+    ).grid(row=0, column=0, sticky="ew", padx=5)
+
+    for columna, texto in enumerate(("OK", "NO", "DEL"), start=1):
+        tk.Label(
+            columnas,
+            text=texto,
+            bg=color_tema("columnas"),
+            fg=color_tema("texto")
+        ).grid(row=0, column=columna)
+
+
+def crear_panel_carro_fijo(parent):
+    panel = tk.Frame(
+        parent,
+        bg=color_tema("superficie"),
+        bd=1,
+        relief="solid",
+        width=310
+    )
+    panel.pack_propagate(False)
+
+    tk.Label(
+        panel,
+        text="CARRO / LISTA DE ROPA",
+        bg=color_tema("encabezado"),
+        fg="white",
+        font=("Arial", 13, "bold")
+    ).pack(fill="x", padx=8, pady=8)
+
+    crear_columnas_carro(panel)
+
+    contenido = tk.Frame(panel, bg=color_tema("superficie"))
+    contenido.pack(fill="both", expand=True)
+
+    tk.Button(
+        panel,
+        text="CONFIRMAR ROPA A COMPRAR",
+        bg=color_tema("acento"),
+        fg="white",
+        font=("Arial", 10, "bold"),
+        command=lambda: print("Ropa confirmada:", carrito)
+    ).pack(fill="x", padx=10, pady=10)
+
+    return panel, contenido
 
 
 def cerrar_carro():
@@ -679,44 +745,7 @@ def abrir_carro():
         command=cerrar_carro
     ).pack(side="right", padx=15)
 
-    # Columnas de aprobacion
-    columnas = tk.Frame(panel_carro, bg=color_tema("columnas"))
-    columnas.pack(fill="x", padx=10, pady=5)
-
-    columnas.grid_columnconfigure(0, weight=1)
-    columnas.grid_columnconfigure(1, minsize=45)
-    columnas.grid_columnconfigure(2, minsize=45)
-    columnas.grid_columnconfigure(3, minsize=40)
-
-    tk.Label(
-        columnas,
-        text="PRENDA",
-        bg=color_tema("columnas"),
-        fg=color_tema("texto"),
-        font=("Arial", 9, "bold"),
-        anchor="w"
-    ).grid(row=0, column=0, sticky="ew", padx=5)
-
-    tk.Label(
-        columnas,
-        text="OK",
-        bg=color_tema("columnas"),
-        fg=color_tema("texto")
-    ).grid(row=0, column=1)
-
-    tk.Label(
-        columnas,
-        text="NO",
-        bg=color_tema("columnas"),
-        fg=color_tema("texto")
-    ).grid(row=0, column=2)
-
-    tk.Label(
-        columnas,
-        text="DEL",
-        bg=color_tema("columnas"),
-        fg=color_tema("texto")
-    ).grid(row=0, column=3)
+    crear_columnas_carro(panel_carro)
 
     # Contenido de la lista
     contenido_carro = tk.Frame(
@@ -753,12 +782,20 @@ encabezado.pack(fill="x", padx=15, pady=10)
 barra_superior = tk.Frame(encabezado, bg="#eeeeee")
 barra_superior.pack(fill="x")
 
-tk.Button(
+boton_carro = tk.Button(
     barra_superior,
     text="☰ CARRO / LISTA",
     font=("Arial", 11, "bold"),
     command=abrir_carro
-).pack(side="left")
+)
+boton_carro.pack(side="left")
+
+boton_catalogo = tk.Button(
+    barra_superior,
+    text="CATÁLOGO",
+    font=("Arial", 11, "bold"),
+    command=lambda: alternar_catalogo()
+)
 
 menu_ajustes = tk.Menu(
     ventana,
@@ -825,6 +862,8 @@ except (FileNotFoundError, OSError) as error:
 
 principal = tk.Frame(ventana, bg="#eeeeee")
 principal.pack(fill="both", expand=True, padx=10, pady=10)
+
+panel_carro_fijo, contenido_carro_fijo = crear_panel_carro_fijo(principal)
 
 
 # ==========================================
@@ -902,14 +941,16 @@ catalogo = tk.Frame(
     bg="white",
     bd=2,
     relief="solid",
-    width=390
+    width=312
 )
 
-catalogo.pack(side="right", fill="y", padx=5)
 catalogo.pack_propagate(False)
 
+encabezado_catalogo = tk.Frame(catalogo, bg="white")
+encabezado_catalogo.pack(fill="x")
+
 tk.Label(
-    catalogo,
+    encabezado_catalogo,
     text="CATALOGO DE ROPA",
     bg="white",
     font=("Arial", 14, "bold")
@@ -985,10 +1026,9 @@ ropas = {
         ("Camisa azul", "#547da8")
     ],
 
-    "Pantalones": [
-        ("Jean", "#416b99"),
-        ("Pantalon negro", "#333333"),
-        ("Pantalon beige", "#c9ad83")
+    "Camisetas": [
+        ("Camiseta blanca", "#eeeeee"),
+        ("Camiseta negra", "#333333")
     ],
 
     "Chaquetas": [
@@ -996,14 +1036,15 @@ ropas = {
         ("Chaqueta jean", "#547da8")
     ],
 
+    "Pantalones": [
+        ("Jean", "#416b99"),
+        ("Pantalon negro", "#333333"),
+        ("Pantalon beige", "#c9ad83")
+    ],
+
     "Zapatos": [
         ("Tenis", "#eeeeee"),
         ("Botas", "#49352c")
-    ],
-
-    "Camisetas": [
-        ("Camiseta blanca", "#eeeeee"),
-        ("Camiseta negra", "#333333")
     ]
 }
 
@@ -1101,6 +1142,189 @@ for categoria, prendas in ropas.items():
             font=("Arial", 8),
             command=lambda n=nombre: agregar_carro(n)
         ).pack(pady=3)
+
+
+def abrir_catalogo():
+    global catalogo_desplegado, ancho_catalogo_desplegable
+    global posicion_catalogo
+
+    if modo_distribucion != "compacto" or catalogo_desplegado:
+        return
+
+    principal.update_idletasks()
+    ancho_principal = max(principal.winfo_width(), 1)
+    ancho_catalogo_desplegable = min(312, ancho_principal)
+    posicion_catalogo = ancho_principal
+    catalogo.place(
+        x=posicion_catalogo,
+        y=0,
+        width=ancho_catalogo_desplegable,
+        relheight=1
+    )
+    catalogo.lift()
+    catalogo_desplegado = True
+    deslizar_abrir_catalogo()
+
+
+def deslizar_abrir_catalogo():
+    global posicion_catalogo, animacion_catalogo_id
+
+    ancho_principal = principal.winfo_width()
+    destino = max(ancho_principal - ancho_catalogo_desplegable, 0)
+    posicion_catalogo = max(posicion_catalogo - 30, destino)
+    catalogo.place_configure(
+        x=posicion_catalogo,
+        width=ancho_catalogo_desplegable,
+        relheight=1
+    )
+
+    if posicion_catalogo > destino:
+        animacion_catalogo_id = ventana.after(
+            10,
+            deslizar_abrir_catalogo
+        )
+    else:
+        animacion_catalogo_id = None
+
+
+def cerrar_catalogo():
+    global animacion_catalogo_id
+
+    if not catalogo_desplegado:
+        return
+
+    if animacion_catalogo_id is not None:
+        ventana.after_cancel(animacion_catalogo_id)
+        animacion_catalogo_id = None
+
+    deslizar_cerrar_catalogo()
+
+
+def deslizar_cerrar_catalogo():
+    global posicion_catalogo, animacion_catalogo_id, catalogo_desplegado
+
+    posicion_catalogo = min(
+        posicion_catalogo + 30,
+        principal.winfo_width()
+    )
+    catalogo.place_configure(
+        x=posicion_catalogo,
+        width=ancho_catalogo_desplegable,
+        relheight=1
+    )
+
+    if posicion_catalogo < principal.winfo_width():
+        animacion_catalogo_id = ventana.after(
+            10,
+            deslizar_cerrar_catalogo
+        )
+    else:
+        catalogo.place_forget()
+        catalogo_desplegado = False
+        animacion_catalogo_id = None
+
+
+def alternar_catalogo():
+    if catalogo_desplegado:
+        cerrar_catalogo()
+    else:
+        abrir_catalogo()
+
+
+def cerrar_catalogo_si_hace_clic_fuera(evento):
+    if modo_distribucion != "compacto" or not catalogo_desplegado:
+        return
+
+    widget = evento.widget
+    while widget is not None:
+        if widget in (catalogo, boton_catalogo):
+            return
+        widget = getattr(widget, "master", None)
+
+    cerrar_catalogo()
+
+
+def ocultar_paneles_desplegables():
+    global animacion_carro_id, animacion_catalogo_id
+    global catalogo_desplegado
+
+    if animacion_carro_id is not None:
+        ventana.after_cancel(animacion_carro_id)
+        animacion_carro_id = None
+    if panel_carro is not None:
+        finalizar_cierre()
+
+    if animacion_catalogo_id is not None:
+        ventana.after_cancel(animacion_catalogo_id)
+        animacion_catalogo_id = None
+    catalogo.place_forget()
+    catalogo_desplegado = False
+
+
+def ajustar_distribucion(evento=None):
+    global modo_distribucion, posicion_catalogo, ancho_catalogo_desplegable
+
+    if evento is not None and evento.widget is not ventana:
+        return
+
+    ancho_ventana = (
+        evento.width
+        if evento is not None
+        else ventana.winfo_width()
+    )
+    if ancho_ventana >= 1450:
+        nuevo_modo = "amplio"
+    elif ancho_ventana >= 1000:
+        nuevo_modo = "medio"
+    else:
+        nuevo_modo = "compacto"
+
+    if nuevo_modo == modo_distribucion:
+        if nuevo_modo == "compacto" and catalogo_desplegado:
+            ancho_principal = max(principal.winfo_width(), 1)
+            ancho_catalogo_desplegable = min(312, ancho_principal)
+            if animacion_catalogo_id is None:
+                posicion_catalogo = (
+                    ancho_principal - ancho_catalogo_desplegable
+                )
+            catalogo.place_configure(
+                x=min(posicion_catalogo, ancho_principal),
+                width=ancho_catalogo_desplegable,
+                relheight=1
+            )
+        return
+
+    ocultar_paneles_desplegables()
+    modo_distribucion = nuevo_modo
+
+    if nuevo_modo == "amplio":
+        panel_carro_fijo.pack(
+            side="left",
+            fill="y",
+            padx=5,
+            before=centro
+        )
+        centro.pack_configure(side="left", fill="both", expand=True)
+        catalogo.pack(side="right", fill="y", padx=5)
+        boton_carro.pack_forget()
+        boton_catalogo.pack_forget()
+    elif nuevo_modo == "medio":
+        panel_carro_fijo.pack_forget()
+        centro.pack_configure(side="left", fill="both", expand=True)
+        catalogo.pack(side="right", fill="y", padx=5)
+        boton_carro.pack(side="left")
+        boton_catalogo.pack_forget()
+    else:
+        panel_carro_fijo.pack_forget()
+        centro.pack_configure(side="left", fill="both", expand=True)
+        catalogo.pack_forget()
+        boton_carro.pack(side="left")
+        boton_catalogo.pack(side="left", padx=5)
+
+
+ventana.bind("<Configure>", ajustar_distribucion, add="+")
+ventana.bind("<Button-1>", cerrar_catalogo_si_hace_clic_fuera, add="+")
+ventana.after_idle(ajustar_distribucion)
 
 
 # ==========================================
