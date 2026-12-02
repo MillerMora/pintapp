@@ -1,4 +1,5 @@
 import tkinter as tk
+import customtkinter as ctk
 from tkinter import messagebox, ttk
 from pathlib import Path
 from urllib.error import URLError
@@ -20,6 +21,8 @@ BASE_DIR = Path(__file__).resolve().parent
 IMG_DIR = BASE_DIR / "img"
 
 
+ctk.set_appearance_mode("Light")
+ctk.set_default_color_theme("blue")
 ventana = tk.Tk()
 ventana.title("Pintapp")
 ventana.geometry("1200x700")
@@ -35,37 +38,34 @@ temporizador_camara_id = None
 carrito = []
 panel_carro = None
 contenido_carro = None
-panel_carro_fijo = None
-contenido_carro_fijo = None
 ancho_carro = 0
 posicion_x = 0
 animacion_carro_id = None
-modo_distribucion = None
-catalogo_desplegado = False
-ancho_catalogo_desplegable = 312
-posicion_catalogo = 0
+panel_catalogo_abierto = False
 animacion_catalogo_id = None
+posicion_catalogo_x = 0
+ancho_catalogo = 0
 modo_tema = "claro"
 variable_modo_tema = tk.StringVar(value=modo_tema)
 
 TEMAS = {
     "claro": {
-        "fondo": "#eeeeee",
-        "superficie": "white",
-        "texto": "#222222",
-        "camara": "#d3d3d3",
-        "encabezado": "#333333",
-        "columnas": "#cccccc",
-        "acento": "magenta3",
+        "fondo": "#F3F1F7",
+        "superficie": "#FFFFFF",
+        "texto": "#211D2A",
+        "camara": "#E8E5EE",
+        "encabezado": "#241B32",
+        "columnas": "#E2DEE9",
+        "acento": "#6D28D9",
     },
     "oscuro": {
-        "fondo": "#202124",
-        "superficie": "#303134",
-        "texto": "#f1f3f4",
-        "camara": "#18191a",
-        "encabezado": "#171717",
-        "columnas": "#424448",
-        "acento": "#c2188b",
+        "fondo": "#15121B",
+        "superficie": "#211C2B",
+        "texto": "#F5F2FA",
+        "camara": "#191521",
+        "encabezado": "#100D16",
+        "columnas": "#342D40",
+        "acento": "#6D28D9",
     },
 }
 
@@ -106,76 +106,156 @@ def aplicar_tema(modo):
     global modo_tema
     modo_tema = modo
     variable_modo_tema.set(modo)
+
+    # CustomTkinter conserva sus pares de color y cambia automáticamente
+    # entre el primer valor (claro) y el segundo (oscuro).
+    ctk.set_appearance_mode("Dark" if modo == "oscuro" else "Light")
     tema = TEMAS[modo]
+
     fondos = {
         "#eeeeee": tema["fondo"],
         "#202124": tema["fondo"],
+        "#f3f1f7": tema["fondo"],
+        "#15121b": tema["fondo"],
         "white": tema["superficie"],
+        "#ffffff": tema["superficie"],
         "#303134": tema["superficie"],
+        "#211c2b": tema["superficie"],
         "#d3d3d3": tema["camara"],
         "#18191a": tema["camara"],
+        "#e8e5ee": tema["camara"],
+        "#191521": tema["camara"],
         "#333333": tema["encabezado"],
         "#171717": tema["encabezado"],
+        "#241b32": tema["encabezado"],
+        "#100d16": tema["encabezado"],
         "#cccccc": tema["columnas"],
         "#424448": tema["columnas"],
+        "#e2dee9": tema["columnas"],
+        "#342d40": tema["columnas"],
     }
 
     def actualizar_widget(widget):
-        fondo_actual = (
-            str(widget.cget("bg")).lower()
-            if "bg" in widget.keys()
-            else ""
-        )
-        if isinstance(widget, tk.Frame):
-            if not getattr(widget, "_preservar_color_fondo", False):
+        # Los controles CTk no deben recibir colores fijos: sus tuplas
+        # fg_color/text_color/hover_color ya contienen ambos temas.
+        if isinstance(widget, (ctk.CTkFrame, ctk.CTkButton, ctk.CTkLabel)):
+            pass
+        else:
+            try:
+                fondo_actual = (
+                    str(widget.cget("bg")).lower()
+                    if "bg" in widget.keys()
+                    else ""
+                )
+            except (tk.TclError, ValueError):
+                fondo_actual = ""
+
+            if isinstance(widget, tk.Frame):
+                if not getattr(widget, "_preservar_color_fondo", False):
+                    widget.configure(
+                        bg=fondos.get(fondo_actual, tema["fondo"])
+                    )
+            elif isinstance(widget, tk.Label):
+                widget.configure(
+                    bg=fondos.get(fondo_actual, tema["superficie"]),
+                    fg=(
+                        "white"
+                        if str(widget.cget("fg")).lower() in {"white", "#ffffff"}
+                        else tema["texto"]
+                    )
+                )
+            elif isinstance(widget, tk.Button):
+                if fondo_actual in {"magenta3", "#c2188b", "#6d28d9", "#a78bfa"}:
+                    fondo = tema["acento"]
+                elif fondo_actual in {"#333333", "#171717"}:
+                    fondo = tema["encabezado"]
+                elif fondo_actual in {"#a8dfae", "#efa3a3"}:
+                    fondo = fondo_actual
+                else:
+                    fondo = tema["superficie"]
+                widget.configure(
+                    bg=fondo,
+                    fg=(
+                        "white"
+                        if str(widget.cget("fg")).lower() in {"white", "#ffffff"}
+                        else tema["texto"]
+                    )
+                )
+            elif isinstance(widget, tk.Canvas):
                 widget.configure(
                     bg=fondos.get(fondo_actual, tema["superficie"])
                 )
-        elif isinstance(widget, tk.Label):
-            widget.configure(
-                bg=fondos.get(fondo_actual, tema["superficie"]),
-                fg=(
-                    "white"
-                    if str(widget.cget("fg")).lower() in {"white", "#ffffff"}
-                    else tema["texto"]
-                )
-            )
-        elif isinstance(widget, tk.Button):
-            if fondo_actual in {"magenta3", "#c2188b"}:
-                fondo = tema["acento"]
-            elif fondo_actual in {"#333333", "#171717"}:
-                fondo = tema["encabezado"]
-            elif fondo_actual in {"#a8dfae", "#efa3a3"}:
-                fondo = fondo_actual
-            else:
-                fondo = tema["superficie"]
-            widget.configure(
-                bg=fondo,
-                fg=(
-                    "white"
-                    if str(widget.cget("fg")).lower() in {"white", "#ffffff"}
-                    else tema["texto"]
-                )
-            )
-        elif isinstance(widget, tk.Canvas):
-            widget.configure(
-                bg=fondos.get(fondo_actual, tema["superficie"])
-            )
 
         for hijo in widget.winfo_children():
             actualizar_widget(hijo)
 
     ventana.configure(bg=tema["fondo"])
     actualizar_widget(ventana)
-    area_catalogo.configure(bg=tema["superficie"])
-    actualizar_estilo_barra_catalogo(tema)
-    menu_ajustes.configure(
-        bg=tema["superficie"],
-        fg=tema["texto"],
-        activebackground=tema["columnas"],
-        activeforeground=tema["texto"],
-        selectcolor=tema["superficie"]
-    )
+
+    # Refuerzo de los fondos clásicos que forman la estructura principal.
+    for nombre_widget in ("encabezado_principal", "barra_superior", "principal"):
+        contenedor = globals().get(nombre_widget)
+        if isinstance(contenedor, tk.Frame):
+            contenedor.configure(bg=tema["fondo"])
+
+    def aplicar_fondos_estructurales():
+        # Reaplicar los fondos clásicos después de que Tk/CustomTkinter
+        # procese el cambio de apariencia. Esto cubre también el Canvas
+        # y el Frame incrustado que forman el cuerpo del catálogo.
+        if not ventana.winfo_exists():
+            return
+
+        ventana.configure(bg=tema["fondo"])
+        encabezado_principal = globals().get("encabezado_principal")
+        barra = globals().get("barra_superior")
+        contenedor_principal = globals().get("principal")
+
+        for contenedor in (
+            encabezado_principal,
+            barra,
+            contenedor_principal
+        ):
+            if isinstance(contenedor, tk.Frame):
+                contenedor.configure(bg=tema["fondo"])
+
+        # Estas tres superficies son el fondo vacío del catálogo.
+        # Deben cambiar juntas; si una queda blanca, se ve como un bloque
+        # claro aunque las categorías ya hayan cambiado al tema oscuro.
+        area_catalogo.configure(
+            bg=tema["superficie"],
+            highlightbackground=tema["superficie"]
+        )
+        lienzo_catalogo.configure(
+            bg=tema["superficie"],
+            highlightbackground=tema["superficie"]
+        )
+        contenido_catalogo.configure(
+            bg=tema["superficie"],
+            highlightbackground=tema["superficie"]
+        )
+        encabezado_principal.configure(bg=tema["fondo"])
+        barra_superior.configure(bg=tema["fondo"])
+        etiqueta_logo.configure(bg=tema["fondo"])
+        principal.configure(bg=tema["fondo"])
+        camara.configure(bg=tema["camara"])
+        texto_camara.configure(
+            bg=tema["camara"],
+            fg=tema["texto"]
+        )
+        actualizar_estilo_barra_catalogo(tema)
+        menu_ajustes.configure(
+            bg=tema["superficie"],
+            fg=tema["texto"],
+            activebackground=tema["columnas"],
+            activeforeground=tema["texto"],
+            selectcolor=tema["superficie"]
+        )
+
+    aplicar_fondos_estructurales()
+    # Algunos widgets clásicos dentro de contenedores CTk se redibujan
+    # después del evento de apariencia; una segunda pasada evita que
+    # conserven el fondo anterior.
+    ventana.after_idle(aplicar_fondos_estructurales)
 
 
 # ==========================================
@@ -188,8 +268,10 @@ def agregar_carro(ropa):
         "estado": None
     })
 
-    if contenido_carro is not None or contenido_carro_fijo is not None:
+    if panel_carro is not None:
         refrescar_carro()
+    else:
+        abrir_carro()
 
 
 def cambiar_estado(indice, estado):
@@ -475,8 +557,8 @@ def actualizar_camara():
                 cv2.circle(frame_rgb, punto, 4, (255, 0, 0), -1)
 
     imagen = Image.fromarray(frame_rgb)
-    ancho = max(int(camara.winfo_width() * 0.9), 1)
-    alto = max(int(camara.winfo_height() * 0.9), 1)
+    ancho = max(camara.winfo_width(), 1)
+    alto = max(camara.winfo_height(), 1)
     imagen.thumbnail((ancho, alto), Image.Resampling.LANCZOS)
     imagen_camara = ImageTk.PhotoImage(imagen)
     texto_camara.config(image=imagen_camara, text="")
@@ -484,133 +566,86 @@ def actualizar_camara():
 
 
 def refrescar_carro():
-    for contenido in (contenido_carro, contenido_carro_fijo):
-        if contenido is None:
-            continue
 
-        for elemento in contenido.winfo_children():
-            elemento.destroy()
+    for elemento in contenido_carro.winfo_children():
+        elemento.destroy()
 
-        for indice, ropa in enumerate(carrito):
-            fila = tk.Frame(
-                contenido,
-                bg=color_tema("fondo"),
-                pady=8
-            )
-            fila.pack(fill="x", padx=10, pady=4)
+    for indice, ropa in enumerate(carrito):
 
-            fila.grid_columnconfigure(0, weight=1)
-            fila.grid_columnconfigure(1, minsize=45)
-            fila.grid_columnconfigure(2, minsize=45)
-            fila.grid_columnconfigure(3, minsize=40)
+        fila = tk.Frame(
+            contenido_carro,
+            bg=color_tema("fondo"),
+            pady=8
+        )
 
-            nombre = tk.Label(
-                fila,
-                text=ropa["nombre"],
-                bg=color_tema("fondo"),
-                fg=color_tema("texto"),
-                anchor="w",
-                width=16,
-                font=("Arial", 10)
-            )
-            nombre.grid(row=0, column=0, sticky="ew", padx=5)
+        fila.pack(fill="x", padx=10, pady=4)
 
-            tk.Button(
-                fila,
-                text="✓",
-                width=3,
-                bg=(
-                    "#a8dfae"
-                    if ropa["estado"] == "aprobado"
-                    else color_tema("superficie")
-                ),
-                fg=color_tema("texto"),
-                command=lambda i=indice: cambiar_estado(i, "aprobado")
-            ).grid(row=0, column=1, padx=2)
+        fila.grid_columnconfigure(0, weight=1)
+        fila.grid_columnconfigure(1, minsize=78)
+        fila.grid_columnconfigure(2, minsize=86)
+        fila.grid_columnconfigure(3, minsize=76)
 
-            tk.Button(
-                fila,
-                text="X",
-                width=3,
-                bg=(
-                    "#efa3a3"
-                    if ropa["estado"] == "rechazado"
-                    else color_tema("superficie")
-                ),
-                fg=color_tema("texto"),
-                command=lambda i=indice: cambiar_estado(i, "rechazado")
-            ).grid(row=0, column=2, padx=2)
+        nombre = tk.Label(
+            fila,
+            text=ropa["nombre"],
+            bg=color_tema("fondo"),
+            fg=color_tema("texto"),
+            anchor="w",
+            width=22,
+            font=("Arial", 10)
+        )
 
-            tk.Button(
-                fila,
-                text="-",
-                width=3,
-                bg=color_tema("superficie"),
-                fg=color_tema("texto"),
-                command=lambda i=indice: eliminar_ropa(i)
-            ).grid(row=0, column=3, padx=2)
+        nombre.grid(row=0, column=0, sticky="ew", padx=5)
 
+        # Accion de compra: sustituye el indicador tecnico por una palabra clara.
+        ctk.CTkButton(
+            fila,
+            text="Comprar",
+            width=72,
+            height=30,
+            corner_radius=9,
+            font=("Arial", 9, "bold"),
+            fg_color=(
+                ("#A8DDB0", "#28633A")
+                if ropa["estado"] == "aprobado"
+                else (TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"])
+            ),
+            hover_color=("#BFE8C5", "#347B49"),
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            command=lambda i=indice: cambiar_estado(i, "aprobado")
+        ).grid(row=0, column=1, padx=2)
 
-def crear_columnas_carro(parent):
-    columnas = tk.Frame(parent, bg=color_tema("columnas"))
-    columnas.pack(fill="x", padx=10, pady=5)
+        # Accion para descartar la prenda de la compra.
+        ctk.CTkButton(
+            fila,
+            text="Descartar",
+            width=80,
+            height=30,
+            corner_radius=9,
+            font=("Arial", 9, "bold"),
+            fg_color=(
+                ("#EFA3A3", "#823B45")
+                if ropa["estado"] == "rechazado"
+                else (TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"])
+            ),
+            hover_color=("#F5BABA", "#984A55"),
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            command=lambda i=indice: cambiar_estado(i, "rechazado")
+        ).grid(row=0, column=2, padx=2)
 
-    columnas.grid_columnconfigure(0, weight=1)
-    columnas.grid_columnconfigure(1, minsize=45)
-    columnas.grid_columnconfigure(2, minsize=45)
-    columnas.grid_columnconfigure(3, minsize=40)
-
-    tk.Label(
-        columnas,
-        text="PRENDA",
-        bg=color_tema("columnas"),
-        fg=color_tema("texto"),
-        font=("Arial", 9, "bold"),
-        anchor="w"
-    ).grid(row=0, column=0, sticky="ew", padx=5)
-
-    for columna, texto in enumerate(("OK", "NO", "DEL"), start=1):
-        tk.Label(
-            columnas,
-            text=texto,
-            bg=color_tema("columnas"),
-            fg=color_tema("texto")
-        ).grid(row=0, column=columna)
-
-
-def crear_panel_carro_fijo(parent):
-    panel = tk.Frame(
-        parent,
-        bg=color_tema("superficie"),
-        bd=1,
-        relief="solid",
-        width=310
-    )
-    panel.pack_propagate(False)
-
-    tk.Label(
-        panel,
-        text="CARRO / LISTA DE ROPA",
-        bg=color_tema("encabezado"),
-        fg="white",
-        font=("Arial", 13, "bold")
-    ).pack(fill="x", padx=8, pady=8)
-
-    crear_columnas_carro(panel)
-
-    contenido = tk.Frame(panel, bg=color_tema("superficie"))
-    contenido.pack(fill="both", expand=True)
-
-    tk.Button(
-        panel,
-        text="CONFIRMAR ROPA A COMPRAR",
-        bg=color_tema("acento"),
-        fg="white",
-        font=("Arial", 10, "bold"),
-        command=lambda: print("Ropa confirmada:", carrito)
-    ).pack(fill="x", padx=10, pady=10)
-
-    return panel, contenido
+        # Eliminar la prenda de la selección.
+        ctk.CTkButton(
+            fila,
+            text="Eliminar",
+            width=70,
+            height=30,
+            corner_radius=9,
+            font=("Arial", 9, "bold"),
+            fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+            hover_color=("#F5BABA", "#823B45"),
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            command=lambda i=indice: eliminar_ropa(i)
+        ).grid(row=0, column=3, padx=2)
 
 
 def cerrar_carro():
@@ -637,7 +672,6 @@ def deslizar_abrir(x):
     panel_carro.place_configure(
         x=posicion_x,
         y=0,
-        width=ancho_carro,
         relheight=1
     )
 
@@ -660,7 +694,6 @@ def deslizar_cerrar():
     panel_carro.place_configure(
         x=posicion_x,
         y=0,
-        width=ancho_carro,
         relheight=1
     )
 
@@ -704,6 +737,8 @@ def abrir_carro():
 
     if panel_carro is not None:
         return
+    if panel_catalogo_abierto:
+        cerrar_catalogo()
 
     ventana.update_idletasks()
 
@@ -711,41 +746,101 @@ def abrir_carro():
     posicion_x = -ancho_carro
 
     # Panel integrado en la ventana principal, sin transparencia global.
-    panel_carro = tk.Frame(
+    panel_carro = ctk.CTkFrame(
         ventana,
-        bg=color_tema("superficie"),
-        bd=1,
-        relief="solid"
+        width=ancho_carro,
+        height=ventana.winfo_height(),
+        fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+        corner_radius=18,
+        border_width=1,
+        border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"])
     )
     panel_carro.place(
         x=posicion_x,
         y=0,
-        width=ancho_carro,
         relheight=1
     )
     panel_carro.lift()
 
-    # Encabezado
-    encabezado = tk.Frame(panel_carro, bg=color_tema("encabezado"))
-    encabezado.pack(fill="x")
+    # Encabezado visual integrado con la identidad de Pintapp.
+    encabezado_carro = ctk.CTkFrame(
+        panel_carro,
+        fg_color=(TEMAS["claro"]["encabezado"], TEMAS["oscuro"]["encabezado"]),
+        corner_radius=14
+    )
+    encabezado_carro.pack(fill="x", padx=10, pady=10)
+
+    bloque_titulo = ctk.CTkFrame(encabezado_carro, fg_color="transparent")
+    bloque_titulo.pack(side="left", padx=15, pady=10)
+
+    ctk.CTkLabel(
+        bloque_titulo,
+        text="MI SELECCIÓN",
+        text_color="#FFFFFF",
+        font=("Arial", 16, "bold")
+    ).pack(anchor="w")
+
+    ctk.CTkLabel(
+        bloque_titulo,
+        text="Prendas que estás preparando",
+        text_color="#DED5EA",
+        font=("Arial", 10)
+    ).pack(anchor="w", pady=(2, 0))
+
+    ctk.CTkButton(
+        encabezado_carro,
+        text="×",
+        width=34,
+        height=32,
+        corner_radius=10,
+        fg_color="#3B2B50",
+        hover_color="#5520B5",
+        text_color="#FFFFFF",
+        font=("Arial", 18, "bold"),
+        command=cerrar_carro
+    ).pack(side="right", padx=10, pady=10)
+
+    # Columnas de aprobacion
+    columnas = tk.Frame(panel_carro, bg=color_tema("columnas"))
+    columnas.pack(fill="x", padx=10, pady=5)
+
+    columnas.grid_columnconfigure(0, weight=1)
+    columnas.grid_columnconfigure(1, minsize=78)
+    columnas.grid_columnconfigure(2, minsize=86)
+    columnas.grid_columnconfigure(3, minsize=76)
 
     tk.Label(
-        encabezado,
-        text="CARRO / LISTA DE ROPA",
-        bg=color_tema("encabezado"),
-        fg="white",
-        font=("Arial", 15, "bold")
-    ).pack(side="left", padx=15, pady=15)
+        columnas,
+        text="PRENDA",
+        bg=color_tema("columnas"),
+        fg=color_tema("texto"),
+        font=("Arial", 9, "bold"),
+        anchor="w"
+    ).grid(row=0, column=0, sticky="ew", padx=5)
 
-    tk.Button(
-        encabezado,
-        text="X",
-        bg=color_tema("encabezado"),
-        fg="white",
-        command=cerrar_carro
-    ).pack(side="right", padx=15)
+    tk.Label(
+        columnas,
+        text="COMPRAR",
+        bg=color_tema("columnas"),
+        fg=color_tema("texto"),
+        font=("Arial", 8, "bold")
+    ).grid(row=0, column=1)
 
-    crear_columnas_carro(panel_carro)
+    tk.Label(
+        columnas,
+        text="DESCARTAR",
+        bg=color_tema("columnas"),
+        fg=color_tema("texto"),
+        font=("Arial", 8, "bold")
+    ).grid(row=0, column=2)
+
+    tk.Label(
+        columnas,
+        text="ELIMINAR",
+        bg=color_tema("columnas"),
+        fg=color_tema("texto"),
+        font=("Arial", 8, "bold")
+    ).grid(row=0, column=3)
 
     # Contenido de la lista
     contenido_carro = tk.Frame(
@@ -756,11 +851,14 @@ def abrir_carro():
 
     refrescar_carro()
 
-    tk.Button(
+    ctk.CTkButton(
         panel_carro,
-        text="CONFIRMAR ROPA A COMPRAR",
-        bg=color_tema("acento"),
-        fg="white",
+        text="CONFIRMAR SELECCIÓN",
+        height=44,
+        corner_radius=13,
+        fg_color=(TEMAS["claro"]["acento"], TEMAS["oscuro"]["acento"]),
+        hover_color=("#5520B5", "#5520B5"),
+        text_color="#FFFFFF",
         font=("Arial", 11, "bold"),
         command=lambda: print("Ropa confirmada:", carrito)
     ).pack(fill="x", padx=10, pady=15)
@@ -776,26 +874,37 @@ ventana.bind("<Button-1>", cerrar_carro_si_hace_clic_fuera, add="+")
 # ENCABEZADO PRINCIPAL
 # ==========================================
 
-encabezado = tk.Frame(ventana, bg="#eeeeee")
-encabezado.pack(fill="x", padx=15, pady=10)
+encabezado_principal = tk.Frame(ventana, bg="#eeeeee")
+encabezado_principal.pack(fill="x", padx=15, pady=10)
 
-barra_superior = tk.Frame(encabezado, bg="#eeeeee")
+barra_superior = tk.Frame(encabezado_principal, bg="#eeeeee")
 barra_superior.pack(fill="x")
 
-boton_carro = tk.Button(
+ctk.CTkButton(
     barra_superior,
-    text="☰ CARRO / LISTA",
+    text="▣ MI SELECCIÓN",
     font=("Arial", 11, "bold"),
-    command=abrir_carro
-)
-boton_carro.pack(side="left")
+    command=abrir_carro,
+    height=38,
+    corner_radius=12,
+    fg_color=(TEMAS["claro"]["acento"], TEMAS["oscuro"]["acento"]),
+    hover_color=("#5520B5", "#5520B5"),
+    text_color="#FFFFFF"
+).pack(side="left", padx=(0, 8))
 
-boton_catalogo = tk.Button(
+ctk.CTkButton(
     barra_superior,
-    text="CATÁLOGO",
+    text="▦ CATÁLOGO",
     font=("Arial", 11, "bold"),
-    command=lambda: alternar_catalogo()
-)
+    command=lambda: abrir_catalogo(),
+    height=38,
+    corner_radius=12,
+    fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+    hover_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+    text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+    border_width=1,
+    border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"])
+).pack(side="left")
 
 menu_ajustes = tk.Menu(
     ventana,
@@ -828,10 +937,17 @@ def abrir_ajustes():
         menu_ajustes.grab_release()
 
 
-boton_ajustes = tk.Button(
+boton_ajustes = ctk.CTkButton(
     barra_superior,
     text="⚙ Ajustes",
-    command=abrir_ajustes
+    command=abrir_ajustes,
+    height=38,
+    corner_radius=12,
+    fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+    hover_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+    text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+    border_width=1,
+    border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"])
 )
 boton_ajustes.pack(side="right")
 
@@ -840,7 +956,7 @@ try:
     logo.thumbnail((360, 100), Image.Resampling.LANCZOS)
     logo_tk = ImageTk.PhotoImage(logo)
     etiqueta_logo = tk.Label(
-        encabezado,
+        encabezado_principal,
         image=logo_tk,
         bg="#eeeeee"
     )
@@ -849,7 +965,7 @@ try:
 except (FileNotFoundError, OSError) as error:
     print(f"No se pudo cargar el logo de Pintapp: {error}")
     tk.Label(
-        encabezado,
+        encabezado_principal,
         text="Pintapp",
         bg="#eeeeee",
         font=("Arial", 24, "bold")
@@ -863,38 +979,34 @@ except (FileNotFoundError, OSError) as error:
 principal = tk.Frame(ventana, bg="#eeeeee")
 principal.pack(fill="both", expand=True, padx=10, pady=10)
 
-panel_carro_fijo, contenido_carro_fijo = crear_panel_carro_fijo(principal)
-
 
 # ==========================================
 # CAMARA / CENTRO
 # ==========================================
 
-centro = tk.Frame(
+centro = ctk.CTkFrame(
     principal,
-    bg="white",
-    bd=2,
-    relief="solid"
+    fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+    corner_radius=20,
+    border_width=1,
+    border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"])
 )
 
 centro.pack(side="left", fill="both", expand=True, padx=5)
 
-tk.Label(
+boton_camara = ctk.CTkButton(
     centro,
-    text="DETECCION DE POSE",
-    bg="white",
-    font=("Arial", 14, "bold")
-).pack(pady=15)
-
-boton_camara = tk.Button(
-    centro,
-    text="CAMARA",
-    bg="magenta3",
-    fg="white",
+    text="CÁMARA",
+    height=46,
+    width=190,
+    corner_radius=14,
+    fg_color=(TEMAS["claro"]["acento"], TEMAS["oscuro"]["acento"]),
+    hover_color=("#5520B5", "#5520B5"),
+    text_color="#FFFFFF",
     font=("Arial", 14, "bold"),
     command=alternar_camara
 )
-boton_camara.pack(side="bottom", pady=10)
+boton_camara.pack(side="bottom", pady=12)
 
 camara = tk.Frame(
     centro,
@@ -936,25 +1048,113 @@ ventana.protocol("WM_DELETE_WINDOW", cerrar_aplicacion)
 # CATALOGO DE ROPA
 # ==========================================
 
-catalogo = tk.Frame(
-    principal,
-    bg="white",
-    bd=2,
-    relief="solid",
-    width=312
+catalogo = ctk.CTkFrame(
+    ventana,
+    fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+    corner_radius=20,
+    border_width=1,
+    border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+    width=312,
+    height=ventana.winfo_height()
 )
-
 catalogo.pack_propagate(False)
 
-encabezado_catalogo = tk.Frame(catalogo, bg="white")
-encabezado_catalogo.pack(fill="x")
+encabezado_catalogo = ctk.CTkFrame(
+    catalogo,
+    fg_color=(TEMAS["claro"]["encabezado"], TEMAS["oscuro"]["encabezado"]),
+    corner_radius=14
+)
+encabezado_catalogo.pack(fill="x", padx=10, pady=10)
 
-tk.Label(
+ctk.CTkLabel(
     encabezado_catalogo,
-    text="CATALOGO DE ROPA",
-    bg="white",
-    font=("Arial", 14, "bold")
-).pack(pady=15)
+    text="TU CATÁLOGO",
+    text_color="#FFFFFF",
+    font=("Arial", 16, "bold")
+).pack(side="left", padx=16, pady=(12, 2))
+
+ctk.CTkButton(
+    encabezado_catalogo,
+    text="×",
+    width=34,
+    height=32,
+    corner_radius=10,
+    fg_color="#3B2B50",
+    hover_color="#5520B5",
+    text_color="#FFFFFF",
+    font=("Arial", 18, "bold"),
+    command=lambda: cerrar_catalogo()
+).pack(side="right", padx=8, pady=8)
+
+
+def abrir_catalogo():
+    global panel_catalogo_abierto, animacion_catalogo_id
+    global posicion_catalogo_x, ancho_catalogo
+
+    if panel_catalogo_abierto:
+        return
+    if panel_carro is not None:
+        cerrar_carro()
+
+    ventana.update_idletasks()
+    ancho_catalogo = min(312, int(ventana.winfo_width() * 0.42))
+    posicion_catalogo_x = ventana.winfo_width()
+    panel_catalogo_abierto = True
+    catalogo.configure(width=ancho_catalogo, height=ventana.winfo_height())
+    catalogo.place(
+        x=posicion_catalogo_x,
+        y=0,
+        relheight=1
+    )
+    catalogo.lift()
+    deslizar_catalogo_abrir()
+
+
+def deslizar_catalogo_abrir():
+    global posicion_catalogo_x, animacion_catalogo_id
+    destino = ventana.winfo_width() - ancho_catalogo - 8
+    posicion_catalogo_x = max(destino, posicion_catalogo_x - 30)
+    catalogo.place_configure(x=posicion_catalogo_x, y=0, relheight=1)
+    if posicion_catalogo_x > destino:
+        animacion_catalogo_id = ventana.after(10, deslizar_catalogo_abrir)
+    else:
+        animacion_catalogo_id = None
+
+
+def cerrar_catalogo():
+    global panel_catalogo_abierto, animacion_catalogo_id
+    if not panel_catalogo_abierto:
+        return
+    if animacion_catalogo_id is not None:
+        ventana.after_cancel(animacion_catalogo_id)
+        animacion_catalogo_id = None
+    deslizar_catalogo_cerrar()
+
+
+def deslizar_catalogo_cerrar():
+    global posicion_catalogo_x, animacion_catalogo_id, panel_catalogo_abierto
+    posicion_catalogo_x = min(ventana.winfo_width(), posicion_catalogo_x + 30)
+    catalogo.place_configure(x=posicion_catalogo_x, y=0, relheight=1)
+    if posicion_catalogo_x < ventana.winfo_width():
+        animacion_catalogo_id = ventana.after(10, deslizar_catalogo_cerrar)
+    else:
+        catalogo.place_forget()
+        panel_catalogo_abierto = False
+        animacion_catalogo_id = None
+
+
+def cerrar_catalogo_si_hace_clic_fuera(evento):
+    if not panel_catalogo_abierto:
+        return
+    widget = evento.widget
+    while widget is not None:
+        if widget == catalogo:
+            return
+        widget = getattr(widget, "master", None)
+    cerrar_catalogo()
+
+
+ventana.bind("<Button-1>", cerrar_catalogo_si_hace_clic_fuera, add="+")
 
 area_catalogo = tk.Frame(catalogo, bg="white")
 area_catalogo.pack(fill="both", expand=True, padx=5, pady=(0, 5))
@@ -974,7 +1174,6 @@ barra_catalogo = ttk.Scrollbar(
     command=lienzo_catalogo.yview,
     style="Catalogo.Vertical.TScrollbar"
 )
-area_catalogo.grid_columnconfigure(1, minsize=barra_catalogo.winfo_reqwidth())
 lienzo_catalogo.configure(yscrollcommand=barra_catalogo.set)
 
 contenido_catalogo = tk.Frame(lienzo_catalogo, bg="white")
@@ -990,9 +1189,11 @@ def actualizar_region_catalogo(_evento=None):
         scrollregion=lienzo_catalogo.bbox("all")
     )
     if contenido_catalogo.winfo_reqheight() > lienzo_catalogo.winfo_height():
+        area_catalogo.grid_columnconfigure(1, minsize=barra_catalogo.winfo_reqwidth())
         barra_catalogo.grid(row=0, column=1, sticky="ns")
     else:
         barra_catalogo.grid_remove()
+        area_catalogo.grid_columnconfigure(1, minsize=0)
 
 
 def ajustar_ancho_catalogo(evento):
@@ -1026,9 +1227,10 @@ ropas = {
         ("Camisa azul", "#547da8")
     ],
 
-    "Camisetas": [
-        ("Camiseta blanca", "#eeeeee"),
-        ("Camiseta negra", "#333333")
+    "Pantalones": [
+        ("Jean", "#416b99"),
+        ("Pantalon negro", "#333333"),
+        ("Pantalon beige", "#c9ad83")
     ],
 
     "Chaquetas": [
@@ -1036,15 +1238,14 @@ ropas = {
         ("Chaqueta jean", "#547da8")
     ],
 
-    "Pantalones": [
-        ("Jean", "#416b99"),
-        ("Pantalon negro", "#333333"),
-        ("Pantalon beige", "#c9ad83")
-    ],
-
     "Zapatos": [
         ("Tenis", "#eeeeee"),
         ("Botas", "#49352c")
+    ],
+
+    "Camisetas": [
+        ("Camiseta blanca", "#eeeeee"),
+        ("Camiseta negra", "#333333")
     ]
 }
 
@@ -1053,278 +1254,120 @@ def desplegar_categoria(boton, panel):
 
     if panel.winfo_manager() == "pack":
         panel.pack_forget()
-        boton.config(text="▼")
+        boton.configure(text="⌄")
 
     else:
         panel.pack(fill="x", padx=5, pady=5)
-        boton.config(text="▲")
+        boton.configure(text="⌃")
 
 
 for categoria, prendas in ropas.items():
 
-    bloque = tk.Frame(contenido_catalogo, bg="white")
-    bloque.pack(fill="x", padx=10, pady=5)
+    bloque = ctk.CTkFrame(
+        contenido_catalogo,
+        fg_color="transparent",
+        corner_radius=14
+    )
+    bloque.pack(fill="x", padx=8, pady=5)
 
-    # Nombre de categoria
-    fila = tk.Frame(bloque, bg="white")
+    # Encabezado de categoría con controles adaptativos al tema.
+    fila = ctk.CTkFrame(
+        bloque,
+        fg_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+        corner_radius=12
+    )
     fila.pack(fill="x")
 
-    etiqueta_categoria = tk.Label(
+    etiqueta_categoria = ctk.CTkLabel(
         fila,
         text=categoria,
-        bg="white",
-        font=("Arial", 11, "bold"),
-        cursor="hand2"
+        text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+        font=("Arial", 12, "bold"),
+        anchor="w"
     )
-    etiqueta_categoria.pack(side="left")
+    etiqueta_categoria.pack(side="left", padx=12, pady=9, fill="x", expand=True)
 
-    # Panel de prendas debajo del nombre
-    panel = tk.Frame(bloque, bg="#eeeeee")
+    # Panel de prendas debajo del nombre.
+    panel = ctk.CTkFrame(
+        bloque,
+        fg_color="transparent",
+        corner_radius=12
+    )
 
-    boton = tk.Button(
+    boton = ctk.CTkButton(
         fila,
-        text="▼",
+        text="⌄",
+        width=34,
+        height=30,
+        corner_radius=9,
+        fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+        hover_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+        text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
         command=lambda b=None, p=None: None
     )
+    boton.pack(side="right", padx=7, pady=5)
 
-    boton.pack(side="right")
-
-    boton.config(
+    boton.configure(
         command=lambda b=boton, p=panel:
         desplegar_categoria(b, p)
     )
 
-    fila.configure(cursor="hand2")
-    fila.bind(
-        "<Button-1>",
-        lambda _evento, b=boton, p=panel: desplegar_categoria(b, p)
-    )
     etiqueta_categoria.bind(
         "<Button-1>",
         lambda _evento, b=boton, p=panel: desplegar_categoria(b, p)
     )
 
-    # Cuadros horizontales de prendas
-    for nombre, color in prendas:
+    # Las prendas se distribuyen en dos columnas; al completar el ancho,
+    # continúan automáticamente en una fila inferior.
+    panel.grid_columnconfigure(0, weight=1, uniform=f"{categoria}_tarjetas")
+    panel.grid_columnconfigure(1, weight=1, uniform=f"{categoria}_tarjetas")
 
-        tarjeta = tk.Frame(
+    for indice_prenda, (nombre, color) in enumerate(prendas):
+        columna = indice_prenda % 2
+        fila_prenda = indice_prenda // 2
+
+        tarjeta = ctk.CTkFrame(
             panel,
-            bg="white",
-            bd=1,
-            relief="solid"
+            fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+            corner_radius=14,
+            border_width=1,
+            border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+            height=142
         )
-
-        tarjeta.pack(side="left", padx=4, pady=5)
-
-        # Prototipo visual de la prenda
-        muestra = tk.Frame(
-            tarjeta,
-            bg=color,
-            width=55,
-            height=55
+        tarjeta.grid(
+            row=fila_prenda,
+            column=columna,
+            sticky="nsew",
+            padx=4,
+            pady=5
         )
+        tarjeta.grid_propagate(False)
+
+        muestra = tk.Frame(tarjeta, bg=color, width=55, height=48)
         muestra._preservar_color_fondo = True
-
-        muestra.pack(padx=5, pady=5)
+        muestra.pack(padx=5, pady=(7, 3))
         muestra.pack_propagate(False)
 
-        tk.Label(
+        ctk.CTkLabel(
             tarjeta,
             text=nombre,
-            bg="white",
-            font=("Arial", 7),
-            wraplength=65
-        ).pack(pady=3)
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            font=("Arial", 9, "bold"),
+            wraplength=125
+        ).pack(fill="x", padx=5, pady=(2, 5))
 
-        tk.Button(
+        ctk.CTkButton(
             tarjeta,
             text="Agregar",
-            font=("Arial", 8),
+            height=30,
+            corner_radius=11,
+            border_width=0,
+            fg_color="#6D28D9",
+            hover_color="#5520B5",
+            text_color="#FFFFFF",
+            font=("Arial", 9, "bold"),
             command=lambda n=nombre: agregar_carro(n)
-        ).pack(pady=3)
-
-
-def abrir_catalogo():
-    global catalogo_desplegado, ancho_catalogo_desplegable
-    global posicion_catalogo
-
-    if modo_distribucion != "compacto" or catalogo_desplegado:
-        return
-
-    principal.update_idletasks()
-    ancho_principal = max(principal.winfo_width(), 1)
-    ancho_catalogo_desplegable = min(312, ancho_principal)
-    posicion_catalogo = ancho_principal
-    catalogo.place(
-        x=posicion_catalogo,
-        y=0,
-        width=ancho_catalogo_desplegable,
-        relheight=1
-    )
-    catalogo.lift()
-    catalogo_desplegado = True
-    deslizar_abrir_catalogo()
-
-
-def deslizar_abrir_catalogo():
-    global posicion_catalogo, animacion_catalogo_id
-
-    ancho_principal = principal.winfo_width()
-    destino = max(ancho_principal - ancho_catalogo_desplegable, 0)
-    posicion_catalogo = max(posicion_catalogo - 30, destino)
-    catalogo.place_configure(
-        x=posicion_catalogo,
-        width=ancho_catalogo_desplegable,
-        relheight=1
-    )
-
-    if posicion_catalogo > destino:
-        animacion_catalogo_id = ventana.after(
-            10,
-            deslizar_abrir_catalogo
-        )
-    else:
-        animacion_catalogo_id = None
-
-
-def cerrar_catalogo():
-    global animacion_catalogo_id
-
-    if not catalogo_desplegado:
-        return
-
-    if animacion_catalogo_id is not None:
-        ventana.after_cancel(animacion_catalogo_id)
-        animacion_catalogo_id = None
-
-    deslizar_cerrar_catalogo()
-
-
-def deslizar_cerrar_catalogo():
-    global posicion_catalogo, animacion_catalogo_id, catalogo_desplegado
-
-    posicion_catalogo = min(
-        posicion_catalogo + 30,
-        principal.winfo_width()
-    )
-    catalogo.place_configure(
-        x=posicion_catalogo,
-        width=ancho_catalogo_desplegable,
-        relheight=1
-    )
-
-    if posicion_catalogo < principal.winfo_width():
-        animacion_catalogo_id = ventana.after(
-            10,
-            deslizar_cerrar_catalogo
-        )
-    else:
-        catalogo.place_forget()
-        catalogo_desplegado = False
-        animacion_catalogo_id = None
-
-
-def alternar_catalogo():
-    if catalogo_desplegado:
-        cerrar_catalogo()
-    else:
-        abrir_catalogo()
-
-
-def cerrar_catalogo_si_hace_clic_fuera(evento):
-    if modo_distribucion != "compacto" or not catalogo_desplegado:
-        return
-
-    widget = evento.widget
-    while widget is not None:
-        if widget in (catalogo, boton_catalogo):
-            return
-        widget = getattr(widget, "master", None)
-
-    cerrar_catalogo()
-
-
-def ocultar_paneles_desplegables():
-    global animacion_carro_id, animacion_catalogo_id
-    global catalogo_desplegado
-
-    if animacion_carro_id is not None:
-        ventana.after_cancel(animacion_carro_id)
-        animacion_carro_id = None
-    if panel_carro is not None:
-        finalizar_cierre()
-
-    if animacion_catalogo_id is not None:
-        ventana.after_cancel(animacion_catalogo_id)
-        animacion_catalogo_id = None
-    catalogo.place_forget()
-    catalogo_desplegado = False
-
-
-def ajustar_distribucion(evento=None):
-    global modo_distribucion, posicion_catalogo, ancho_catalogo_desplegable
-
-    if evento is not None and evento.widget is not ventana:
-        return
-
-    ancho_ventana = (
-        evento.width
-        if evento is not None
-        else ventana.winfo_width()
-    )
-    if ancho_ventana >= 1450:
-        nuevo_modo = "amplio"
-    elif ancho_ventana >= 1000:
-        nuevo_modo = "medio"
-    else:
-        nuevo_modo = "compacto"
-
-    if nuevo_modo == modo_distribucion:
-        if nuevo_modo == "compacto" and catalogo_desplegado:
-            ancho_principal = max(principal.winfo_width(), 1)
-            ancho_catalogo_desplegable = min(312, ancho_principal)
-            if animacion_catalogo_id is None:
-                posicion_catalogo = (
-                    ancho_principal - ancho_catalogo_desplegable
-                )
-            catalogo.place_configure(
-                x=min(posicion_catalogo, ancho_principal),
-                width=ancho_catalogo_desplegable,
-                relheight=1
-            )
-        return
-
-    ocultar_paneles_desplegables()
-    modo_distribucion = nuevo_modo
-
-    if nuevo_modo == "amplio":
-        panel_carro_fijo.pack(
-            side="left",
-            fill="y",
-            padx=5,
-            before=centro
-        )
-        centro.pack_configure(side="left", fill="both", expand=True)
-        catalogo.pack(side="right", fill="y", padx=5)
-        boton_carro.pack_forget()
-        boton_catalogo.pack_forget()
-    elif nuevo_modo == "medio":
-        panel_carro_fijo.pack_forget()
-        centro.pack_configure(side="left", fill="both", expand=True)
-        catalogo.pack(side="right", fill="y", padx=5)
-        boton_carro.pack(side="left")
-        boton_catalogo.pack_forget()
-    else:
-        panel_carro_fijo.pack_forget()
-        centro.pack_configure(side="left", fill="both", expand=True)
-        catalogo.pack_forget()
-        boton_carro.pack(side="left")
-        boton_catalogo.pack(side="left", padx=5)
-
-
-ventana.bind("<Configure>", ajustar_distribucion, add="+")
-ventana.bind("<Button-1>", cerrar_catalogo_si_hace_clic_fuera, add="+")
-ventana.after_idle(ajustar_distribucion)
+        ).pack(fill="x", padx=7, pady=(0, 7))
 
 
 # ==========================================
@@ -1339,5 +1382,8 @@ try:
 except (FileNotFoundError, OSError) as error:
     print(f"No se encontro el icono de Pintapp: {error}")
 
+
+# Aplicar la paleta oficial desde el primer arranque.
+aplicar_tema("claro")
 
 ventana.mainloop()
