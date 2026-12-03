@@ -42,6 +42,8 @@ camara_activa = False
 imagen_camara = None
 marca_tiempo_camara = 0
 temporizador_camara_id = None
+temporizador_foto_id = None
+contador_foto = None
 ultima_foto_rgb = None
 foto_subida = False
 
@@ -804,11 +806,15 @@ def activar_camara(indice_camara):
 
 def detener_camara():
     global captura_camara, detector_pose, camara_activa, imagen_camara
-    global temporizador_camara_id
+    global temporizador_camara_id, temporizador_foto_id, contador_foto
 
     if temporizador_camara_id is not None:
         ventana.after_cancel(temporizador_camara_id)
         temporizador_camara_id = None
+    if temporizador_foto_id is not None:
+        ventana.after_cancel(temporizador_foto_id)
+        temporizador_foto_id = None
+    contador_foto = None
 
     camara_activa = False
     if captura_camara is not None:
@@ -829,11 +835,58 @@ def detener_camara():
 
 def alternar_camara():
     if camara_activa:
-        subir_foto_capturada()
+        if temporizador_foto_id is not None:
+            cancelar_temporizador_foto()
+        else:
+            iniciar_temporizador_foto()
     elif temporizador_camara_id is not None:
         detener_camara()
     else:
         iniciar_camara()
+
+
+def iniciar_temporizador_foto():
+    global temporizador_foto_id, contador_foto
+
+    if ultima_foto_rgb is None:
+        messagebox.showwarning(
+            "No hay foto",
+            "Espera a que aparezca una imagen de la cámara y vuelve a intentarlo.",
+        )
+        return
+
+    contador_foto = 5
+    boton_camara.configure(text="CANCELAR FOTO")
+    temporizador_foto_id = ventana.after(
+        1000,
+        lambda: cuenta_regresiva_foto(4),
+    )
+
+
+def cuenta_regresiva_foto(segundos):
+    global temporizador_foto_id, contador_foto
+
+    temporizador_foto_id = None
+    if segundos == 0:
+        contador_foto = None
+        subir_foto_capturada()
+        return
+
+    contador_foto = segundos
+    temporizador_foto_id = ventana.after(
+        1000,
+        lambda: cuenta_regresiva_foto(segundos - 1),
+    )
+
+
+def cancelar_temporizador_foto():
+    global temporizador_foto_id, contador_foto
+
+    if temporizador_foto_id is not None:
+        ventana.after_cancel(temporizador_foto_id)
+        temporizador_foto_id = None
+    contador_foto = None
+    boton_camara.configure(text="CAPTURAR FOTO")
 
 
 def subir_foto_capturada():
@@ -883,7 +936,7 @@ def recibir_foto_subida(respuesta):
 
 
 def actualizar_camara():
-    global imagen_camara, marca_tiempo_camara, ultima_foto_rgb
+    global imagen_camara, marca_tiempo_camara, ultima_foto_rgb, contador_foto
 
     if not camara_activa or captura_camara is None:
         return
@@ -939,6 +992,42 @@ def actualizar_camara():
     imagen = Image.fromarray(frame_rgb)
     ancho = max(camara.winfo_width(), 1)
     alto = max(camara.winfo_height(), 1)
+
+    if contador_foto is not None:
+        alto_frame, ancho_frame = frame_rgb.shape[:2]
+        texto = str(contador_foto)
+        escala = max(2.0, min(ancho_frame / 180.0, alto_frame / 100.0))
+        grosor = max(4, int(escala * 2))
+        tipo_letra = cv2.FONT_HERSHEY_SIMPLEX
+        (ancho_texto, alto_texto), _ = cv2.getTextSize(
+            texto,
+            tipo_letra,
+            escala,
+            grosor,
+        )
+        x = (ancho_frame - ancho_texto) // 2
+        y = (alto_frame + alto_texto) // 2
+        cv2.putText(
+            frame_rgb,
+            texto,
+            (x, y),
+            tipo_letra,
+            escala,
+            (0, 0, 0),
+            grosor + 6,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            frame_rgb,
+            texto,
+            (x, y),
+            tipo_letra,
+            escala,
+            (255, 255, 255),
+            grosor,
+            cv2.LINE_AA,
+        )
+
     imagen.thumbnail((ancho, alto), Image.Resampling.LANCZOS)
     imagen_camara = ImageTk.PhotoImage(imagen)
     texto_camara.config(image=imagen_camara, text="")
@@ -1421,12 +1510,14 @@ texto_camara.pack(expand=True)
 def cerrar_aplicacion():
     """Cerrar Pintapp liberando recursos y cancelando tareas pendientes."""
     global captura_camara, detector_pose, camara_activa, imagen_camara
-    global temporizador_camara_id, animacion_carro_id, animacion_catalogo_id
+    global temporizador_camara_id, temporizador_foto_id, contador_foto
+    global animacion_carro_id, animacion_catalogo_id
 
     # Evitar que las animaciones o la cuenta regresiva sigan ejecutándose
     # mientras se destruye la ventana.
     for tarea_id in (
         temporizador_camara_id,
+        temporizador_foto_id,
         animacion_carro_id,
         animacion_catalogo_id
     ):
@@ -1437,6 +1528,8 @@ def cerrar_aplicacion():
                 pass
 
     temporizador_camara_id = None
+    temporizador_foto_id = None
+    contador_foto = None
     animacion_carro_id = None
     animacion_catalogo_id = None
     camara_activa = False
