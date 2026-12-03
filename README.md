@@ -61,6 +61,51 @@ el 30 % de las generaciones).
 
 Si usas `uv`, el equivalente es `uv sync --project backend` y `uv run --project backend python -m backend.main`.
 
+### Cliente de escritorio
+
+El frontend está preparado para **Python 3.14**. Versiones fijadas en `requirements.txt`:
+
+```text
+Pillow==12.3.0
+mediapipe==1.2.3
+opencv-contrib-python==5.1.0.95
+customtkinter==6.0.0
+```
+
+Para instalar **solo CustomTkinter** dentro del entorno virtual activo:
+
+```bash
+python -m pip install customtkinter==6.0.0
+```
+
+Para instalar todas las dependencias y ejecutar el frontend, usa una terminal desde la raíz del repositorio. El
+backend debe estar iniciado en otra terminal.
+
+**Windows (PowerShell):**
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe frontend\main.py
+```
+
+**Linux/macOS:**
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python frontend/main.py
+```
+
+En Debian/Ubuntu, si Python informa que no encuentra `tkinter`, instálalo con `sudo apt install python3-tk`.
+
+El cliente se conecta a `http://127.0.0.1:8000` por defecto. Para otro host, define
+`PINTAPP_API_URL` antes de iniciarlo. Al abrirse, crea una sesión y solicita el consentimiento para usar la foto;
+el catálogo requiere que la base de datos configurada en el backend esté disponible.
+
 ## Estructura
 
 ```

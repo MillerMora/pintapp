@@ -1,3 +1,6 @@
+from io import BytesIO
+import queue
+import threading
 import tkinter as tk
 import customtkinter as ctk
 from tkinter import messagebox, ttk
@@ -5,6 +8,11 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 from PIL import Image, ImageTk
+
+if __package__:
+    from .api_client import ApiError, PintappApi
+else:
+    from api_client import ApiError, PintappApi
 
 try:
     import cv2
@@ -34,6 +42,75 @@ camara_activa = False
 imagen_camara = None
 marca_tiempo_camara = 0
 temporizador_camara_id = None
+ultima_foto_rgb = None
+foto_subida = False
+
+api = PintappApi()
+token_sesion = None
+consentimiento_aceptado = False
+resultados_api = queue.Queue()
+trabajo_generacion_id = None
+
+
+def ejecutar_api(operacion, al_exito, al_error=None):
+    def ejecutar():
+        try:
+            resultado = operacion()
+        except Exception as error:
+            resultados_api.put((al_error or mostrar_error_api, error))
+        else:
+            resultados_api.put((al_exito, resultado))
+
+    threading.Thread(target=ejecutar, daemon=True).start()
+
+
+def procesar_resultados_api():
+    while True:
+        try:
+            callback, resultado = resultados_api.get_nowait()
+        except queue.Empty:
+            break
+        callback(resultado)
+    ventana.after(100, procesar_resultados_api)
+
+
+def mostrar_error_api(error):
+    messagebox.showerror("Error del backend", str(error))
+
+
+def iniciar_sesion_backend():
+    ejecutar_api(api.create_session, recibir_sesion_backend)
+
+
+def recibir_sesion_backend(respuesta):
+    global token_sesion
+    token_sesion = respuesta["token"]
+    terminos = respuesta["terms"]
+    aceptado = messagebox.askyesno(
+        "Consentimiento para usar la foto",
+        f"{terminos['text']}\n\n¿Aceptas continuar?",
+    )
+    ejecutar_api(
+        lambda: api.answer_consent(token_sesion, aceptado),
+        recibir_consentimiento,
+    )
+
+
+def recibir_consentimiento(_respuesta):
+    global consentimiento_aceptado, token_sesion
+    consentimiento_aceptado = _respuesta is not None
+    if not consentimiento_aceptado:
+        token_sesion = None
+        messagebox.showinfo(
+            "Consentimiento requerido",
+            "Sin aceptar el aviso no se puede iniciar una sesión de probador.",
+        )
+        return
+    if "texto_camara" in globals():
+        texto_camara.config(
+            image=logo_camara_tk or "",
+            text="Presiona CÁMARA para iniciar\ny tomar tu foto",
+        )
 
 carrito = []
 panel_carro = None
@@ -304,15 +381,77 @@ def aplicar_tema(modo):
 # ==========================================
 
 def agregar_carro(ropa):
-    carrito.append({
-        "nombre": ropa,
-        "estado": None
-    })
+    if not token_sesion:
+        messagebox.showerror("Sesión no iniciada", "No hay una sesión activa del backend.")
+        return
 
+    ejecutar_api(
+        lambda: api.add_to_fitting(token_sesion, ropa["id"]),
+        recibir_prenda_agregada,
+        lambda error: manejar_error_agregar_prenda(error, ropa),
+    )
+
+
+def manejar_error_agregar_prenda(error, ropa):
+    if isinstance(error, ApiError) and error.code == "zone_occupied":
+        if messagebox.askyesno(
+            "Zona ocupada",
+            f"Ya hay una prenda incompatible con «{ropa['name']}».\n"
+            "¿Quieres reemplazar la prenda anterior?",
+        ):
+            ejecutar_api(
+                lambda: api.add_to_fitting(
+                    token_sesion, ropa["id"], replace=True
+                ),
+                recibir_prenda_agregada,
+            )
+        return
+    mostrar_error_api(error)
+
+
+def recibir_prenda_agregada(prenda):
+    existente = next(
+        (item for item in carrito if item["garment_id"] == prenda["garment_id"]),
+        None,
+    )
+    if existente:
+        existente.update(
+            nombre=prenda["name"],
+            zone=prenda["zone"],
+        )
+    else:
+        carrito.append({
+            "garment_id": prenda["garment_id"],
+            "nombre": prenda["name"],
+            "zone": prenda["zone"],
+            "estado": None,
+        })
+
+    ejecutar_api(api_action_get_fitting, recibir_fitting)
+    if panel_carro is None:
+        abrir_carro()
+
+
+def api_action_get_fitting():
+    return api.get_fitting(token_sesion)
+
+
+def recibir_fitting(respuesta):
+    estados = {
+        item["garment_id"]: item["estado"] for item in carrito
+    }
+    carrito.clear()
+    carrito.extend(
+        {
+            "garment_id": item["garment_id"],
+            "nombre": item["name"],
+            "zone": item["zone"],
+            "estado": estados.get(item["garment_id"]),
+        }
+        for item in respuesta["items"]
+    )
     if panel_carro is not None:
         refrescar_carro()
-    else:
-        abrir_carro()
 
 
 def cambiar_estado(indice, estado):
@@ -321,8 +460,110 @@ def cambiar_estado(indice, estado):
 
 
 def eliminar_ropa(indice):
-    carrito.pop(indice)
-    refrescar_carro()
+    garment_id = carrito[indice]["garment_id"]
+    ejecutar_api(
+        lambda: eliminar_prenda_remota(garment_id),
+        eliminar_prenda_local,
+    )
+
+
+def eliminar_prenda_remota(garment_id):
+    api.remove_from_fitting(token_sesion, garment_id)
+    return garment_id
+
+
+def eliminar_prenda_local(garment_id):
+    carrito[:] = [
+        item for item in carrito if item["garment_id"] != garment_id
+    ]
+    if panel_carro is not None:
+        refrescar_carro()
+
+
+def confirmar_seleccion():
+    if not token_sesion:
+        messagebox.showerror("Sesión no iniciada", "No hay una sesión activa del backend.")
+        return
+    if not foto_subida:
+        messagebox.showwarning(
+            "Falta tu foto",
+            "Primero inicia la cámara y pulsa «CAPTURAR FOTO».",
+        )
+        return
+    if not carrito:
+        messagebox.showwarning(
+            "Selección vacía",
+            "Agrega al menos una prenda al probador antes de continuar.",
+        )
+        return
+    texto_camara.config(image="", text="Preparando la generación...")
+    ejecutar_api(
+        lambda: api.finalize_generation(token_sesion),
+        iniciar_seguimiento_generacion,
+    )
+
+
+def iniciar_seguimiento_generacion(respuesta):
+    global trabajo_generacion_id
+    trabajo_generacion_id = respuesta["job_id"]
+    texto_camara.config(
+        image="",
+        text=f"Generación: {respuesta['status']}. Espera un momento...",
+    )
+    consultar_generacion()
+
+
+def consultar_generacion():
+    if not trabajo_generacion_id or not token_sesion:
+        return
+    ejecutar_api(
+        lambda: api.get_generation(token_sesion, trabajo_generacion_id),
+        recibir_estado_generacion,
+    )
+
+
+def recibir_estado_generacion(respuesta):
+    estado = respuesta["status"]
+    if estado == "completed":
+        texto_camara.config(image="", text="Cargando resultado...")
+        ejecutar_api(
+            lambda: api.get_generation_image(
+                token_sesion, respuesta["job_id"]
+            ),
+            mostrar_resultado_generacion,
+        )
+    elif estado in ("failed", "timed_out"):
+        if respuesta["can_retry"] and messagebox.askyesno(
+            "Generación fallida",
+            "No se pudo completar la imagen. ¿Quieres reintentar?",
+        ):
+            ejecutar_api(
+                lambda: api.retry_generation(
+                    token_sesion, respuesta["job_id"]
+                ),
+                iniciar_seguimiento_generacion,
+            )
+        else:
+            detalle = respuesta.get("error")
+            mensaje = detalle["message"] if detalle else "La generación no se completó."
+            messagebox.showerror("Generación fallida", mensaje)
+    else:
+        texto_camara.config(
+            image="",
+            text=f"Generación: {estado}. Espera un momento...",
+        )
+        ventana.after(1500, consultar_generacion)
+
+
+def mostrar_resultado_generacion(datos):
+    global imagen_camara
+    imagen = Image.open(BytesIO(datos))
+    imagen.thumbnail(
+        (max(camara.winfo_width(), 1), max(camara.winfo_height(), 1)),
+        Image.Resampling.LANCZOS,
+    )
+    imagen_camara = ImageTk.PhotoImage(imagen)
+    texto_camara.config(image=imagen_camara, text="")
 
 
 def obtener_modelo_pose():
@@ -425,6 +666,13 @@ def seleccionar_camara(camaras):
 def iniciar_camara():
     global temporizador_camara_id
 
+    if not token_sesion or not consentimiento_aceptado:
+        messagebox.showwarning(
+            "Sesión no iniciada",
+            "Espera a que el backend confirme el consentimiento antes de tomar la foto.",
+        )
+        return
+
     if cv2 is None or mp is None:
         messagebox.showerror(
             "Dependencias faltantes",
@@ -466,7 +714,7 @@ def iniciar_camara():
     if indice_camara is None:
         return
 
-    boton_camara.config(text="CANCELAR")
+    boton_camara.configure(text="CANCELAR")
     texto_camara.config(
         image="",
         text="La cámara se activará en 5 segundos.\nPrepárate."
@@ -549,7 +797,7 @@ def activar_camara(indice_camara):
     captura_camara = captura
     camara_activa = True
     marca_tiempo_camara = 0
-    boton_camara.config(text="DETENER CÁMARA")
+    boton_camara.configure(text="CAPTURAR FOTO")
     texto_camara.config(image="", text="")
     actualizar_camara()
 
@@ -576,20 +824,66 @@ def detener_camara():
         compound="top",
         text="Presiona CAMARA para iniciar\nla detección de pose"
     )
-    boton_camara.config(text="CAMARA")
+    boton_camara.configure(text="CAMARA")
 
 
 def alternar_camara():
     if camara_activa:
-        detener_camara()
+        subir_foto_capturada()
     elif temporizador_camara_id is not None:
         detener_camara()
     else:
         iniciar_camara()
 
 
+def subir_foto_capturada():
+    global foto_subida
+
+    if ultima_foto_rgb is None:
+        detener_camara()
+        messagebox.showwarning(
+            "No hay foto",
+            "Espera a que aparezca una imagen de la cámara y vuelve a intentarlo.",
+        )
+        return
+
+    detener_camara()
+    buffer_foto = BytesIO()
+    Image.fromarray(ultima_foto_rgb).save(
+        buffer_foto, format="JPEG", quality=90
+    )
+    foto = buffer_foto.getvalue()
+    texto_camara.config(image="", text="Subiendo tu foto al probador...")
+    boton_camara.configure(state="disabled")
+    ejecutar_api(
+        lambda: api.upload_photo(token_sesion, foto),
+        recibir_foto_subida,
+        recibir_error_foto,
+    )
+
+
+def recibir_error_foto(error):
+    boton_camara.configure(state="normal", text="CÁMARA")
+    texto_camara.config(
+        image=logo_camara_tk or "",
+        text="No se pudo subir la foto. Puedes volver a intentarlo.",
+    )
+    mostrar_error_api(error)
+
+
+def recibir_foto_subida(respuesta):
+    global foto_subida
+    foto_subida = respuesta["size_bytes"] > 0
+    boton_camara.configure(state="normal", text="CÁMARA")
+    texto_camara.config(
+        image=logo_camara_tk or "",
+        text="Foto lista. Elige prendas y confirma la selección.",
+    )
+    messagebox.showinfo("Foto lista", "Tu foto quedó cargada en la sesión.")
+
+
 def actualizar_camara():
-    global imagen_camara, marca_tiempo_camara
+    global imagen_camara, marca_tiempo_camara, ultima_foto_rgb
 
     if not camara_activa or captura_camara is None:
         return
@@ -605,6 +899,7 @@ def actualizar_camara():
 
     frame = cv2.flip(frame, 1)
     frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    ultima_foto_rgb = frame_rgb.copy()
     imagen_mp = mp.Image(
         image_format=mp.ImageFormat.SRGB,
         data=frame_rgb
@@ -935,6 +1230,8 @@ def abrir_carro():
     contenido_carro.pack(fill="both", expand=True)
 
     refrescar_carro()
+    if token_sesion:
+        ejecutar_api(api_action_get_fitting, recibir_fitting)
 
     ctk.CTkButton(
         panel_carro,
@@ -945,7 +1242,7 @@ def abrir_carro():
         hover_color=("#5520B5", "#5520B5"),
         text_color="#FFFFFF",
         font=("Arial", 11, "bold"),
-        command=lambda: print("Ropa confirmada:", carrito)
+        command=confirmar_seleccion
     ).pack(fill="x", padx=10, pady=15)
 
     # Animacion horizontal dentro de la aplicacion
@@ -1162,6 +1459,15 @@ def cerrar_aplicacion():
         finally:
             detector_pose = None
 
+    if token_sesion:
+        try:
+            PintappApi(timeout=2).end_session(token_sesion)
+        except ApiError as error:
+            messagebox.showwarning(
+                "No se pudo cerrar la sesión",
+                f"La aplicación se cerrará, pero el backend no confirmó el cierre:\n{error}",
+            )
+
     imagen_camara = None
 
     try:
@@ -1239,6 +1545,7 @@ def abrir_catalogo():
         relheight=1
     )
     catalogo.lift()
+    cargar_catalogo()
     deslizar_catalogo_abrir()
 
 
@@ -1350,36 +1657,231 @@ lienzo_catalogo.bind("<Configure>", ajustar_ancho_catalogo)
 ventana.bind_all("<MouseWheel>", desplazar_catalogo, add="+")
 
 
-# Prendas y colores de prototipo
+catalogo_photo_refs = []
+catalogo_categorias = []
+catalogo_prendas = []
+catalogo_imagenes = {}
+catalogo_total = 0
+catalogo_offset = 0
+catalogo_cargando = False
+catalogo_siguiente_boton = None
 
-ropas = {
-    "Camisas": [
-        ("Camisa blanca", "#eeeeee"),
-        ("Camisa negra", "#333333"),
-        ("Camisa azul", "#547da8")
-    ],
 
-    "Pantalones": [
-        ("Jean", "#416b99"),
-        ("Pantalon negro", "#333333"),
-        ("Pantalon beige", "#c9ad83")
-    ],
+def cargar_catalogo(offset=0):
+    global catalogo_cargando, catalogo_siguiente_boton
 
-    "Chaquetas": [
-        ("Chaqueta cuero", "#49352c"),
-        ("Chaqueta jean", "#547da8")
-    ],
+    if not token_sesion:
+        messagebox.showwarning(
+            "Sesión no iniciada",
+            "No se puede cargar el catálogo hasta conectarse al backend.",
+        )
+        return
+    if catalogo_cargando:
+        return
+    catalogo_cargando = True
 
-    "Zapatos": [
-        ("Tenis", "#eeeeee"),
-        ("Botas", "#49352c")
-    ],
+    if offset == 0:
+        catalogo_siguiente_boton = None
+        for elemento in contenido_catalogo.winfo_children():
+            elemento.destroy()
+        ctk.CTkLabel(
+            contenido_catalogo,
+            text="Cargando catálogo...",
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+        ).pack(padx=10, pady=20)
+    elif catalogo_siguiente_boton is not None:
+        catalogo_siguiente_boton.configure(
+            state="disabled", text="Cargando..."
+        )
 
-    "Camisetas": [
-        ("Camiseta blanca", "#eeeeee"),
-        ("Camiseta negra", "#333333")
-    ]
-}
+    token = token_sesion
+
+    def obtener_datos():
+        categorias = api.get_categories(token)
+        pagina = api.get_garments(token, limit=20, offset=offset)
+        imagenes = {}
+        for prenda in pagina["items"]:
+            try:
+                imagenes[prenda["id"]] = api.get_garment_image(token, prenda["id"])
+            except ApiError as error:
+                if error.status_code != 404:
+                    raise
+        return categorias, pagina, imagenes
+
+    ejecutar_api(obtener_datos, mostrar_catalogo, mostrar_error_catalogo)
+
+
+def mostrar_error_catalogo(error):
+    global catalogo_cargando
+    catalogo_cargando = False
+    if catalogo_siguiente_boton is not None:
+        catalogo_siguiente_boton.configure(
+            state="normal",
+            text=f"Cargar más ({catalogo_offset}/{catalogo_total})",
+        )
+    if not catalogo_prendas:
+        for elemento in contenido_catalogo.winfo_children():
+            elemento.destroy()
+    ctk.CTkLabel(
+        contenido_catalogo,
+        text=f"No se pudo cargar el catálogo:\n{error}",
+        text_color=("#9B1C1C", "#FCA5A5"),
+        wraplength=250,
+    ).pack(padx=10, pady=15)
+    ctk.CTkButton(
+        contenido_catalogo,
+        text="Reintentar",
+        command=cargar_catalogo,
+    ).pack(padx=10, pady=5)
+
+
+def mostrar_catalogo(datos):
+    global catalogo_categorias, catalogo_prendas, catalogo_imagenes
+    global catalogo_total, catalogo_offset, catalogo_cargando
+    global catalogo_siguiente_boton
+
+    categorias, pagina, imagenes = datos
+    catalogo_cargando = False
+    if pagina["offset"] == 0:
+        catalogo_categorias = categorias
+        catalogo_prendas = []
+        catalogo_imagenes = {}
+    catalogo_categorias = categorias
+    catalogo_prendas.extend(pagina["items"])
+    catalogo_imagenes.update(imagenes)
+    catalogo_offset = pagina["offset"] + len(pagina["items"])
+    catalogo_total = pagina["total"]
+    catalogo_photo_refs.clear()
+    for elemento in contenido_catalogo.winfo_children():
+        elemento.destroy()
+
+    prendas_por_categoria = {
+        categoria["name"]: [] for categoria in catalogo_categorias
+    }
+    for prenda in catalogo_prendas:
+        for categoria in prenda["categories"]:
+            if categoria in prendas_por_categoria:
+                prendas_por_categoria[categoria].append(prenda)
+
+    if not catalogo_categorias:
+        ctk.CTkLabel(
+            contenido_catalogo,
+            text="No hay prendas disponibles en el catálogo.",
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            wraplength=250,
+        ).pack(padx=10, pady=20)
+        return
+
+    if not catalogo_prendas:
+        ctk.CTkLabel(
+            contenido_catalogo,
+            text="No hay prendas disponibles en el catálogo.",
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            wraplength=250,
+        ).pack(padx=10, pady=20)
+
+    for categoria in catalogo_categorias:
+        prendas = prendas_por_categoria[categoria["name"]]
+        if not prendas:
+            continue
+
+        bloque = ctk.CTkFrame(contenido_catalogo, fg_color="transparent")
+        bloque.pack(fill="x", padx=8, pady=5)
+        fila = ctk.CTkFrame(
+            bloque,
+            fg_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+            corner_radius=12,
+        )
+        fila.pack(fill="x")
+        panel = ctk.CTkFrame(bloque, fg_color="transparent")
+
+        ctk.CTkLabel(
+            fila,
+            text=f"{categoria['name']} ({categoria['garment_count']})",
+            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+            font=("Arial", 12, "bold"),
+            anchor="w",
+        ).pack(side="left", padx=12, pady=9, fill="x", expand=True)
+        boton = ctk.CTkButton(
+            fila,
+            text="⌄",
+            width=34,
+            height=30,
+        )
+        boton.pack(side="right", padx=7, pady=5)
+        boton.configure(
+            command=lambda b=boton, p=panel: desplegar_categoria(b, p)
+        )
+
+        panel.grid_columnconfigure(0, weight=1, uniform="catalogo_tarjetas")
+        panel.grid_columnconfigure(1, weight=1, uniform="catalogo_tarjetas")
+        for indice, prenda in enumerate(prendas):
+            tarjeta = ctk.CTkFrame(
+                panel,
+                fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
+                corner_radius=14,
+                border_width=1,
+                border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
+            )
+            tarjeta.grid(
+                row=indice // 2,
+                column=indice % 2,
+                sticky="nsew",
+                padx=4,
+                pady=5,
+            )
+
+            datos_imagen = catalogo_imagenes.get(prenda["id"])
+            if datos_imagen:
+                miniatura = Image.open(BytesIO(datos_imagen))
+                miniatura.thumbnail((90, 72), Image.Resampling.LANCZOS)
+                referencia = ImageTk.PhotoImage(miniatura)
+                catalogo_photo_refs.append(referencia)
+                ctk.CTkLabel(tarjeta, text="", image=referencia).pack(
+                    padx=5, pady=(7, 3)
+                )
+            else:
+                ctk.CTkLabel(
+                    tarjeta,
+                    text="Sin imagen",
+                    height=72,
+                    text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+                ).pack(padx=5, pady=(7, 3))
+
+            ctk.CTkLabel(
+                tarjeta,
+                text=prenda["name"],
+                text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+                font=("Arial", 9, "bold"),
+                wraplength=125,
+            ).pack(fill="x", padx=5, pady=(2, 1))
+            ctk.CTkLabel(
+                tarjeta,
+                text=f"{prenda['size']} · {prenda['color']} · ${prenda['price']}",
+                text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
+                font=("Arial", 8),
+                wraplength=125,
+            ).pack(fill="x", padx=5, pady=(0, 4))
+            ctk.CTkButton(
+                tarjeta,
+                text="Agregar al probador" if prenda["tryable"] else "No disponible",
+                height=30,
+                corner_radius=11,
+                fg_color="#6D28D9",
+                hover_color="#5520B5",
+                text_color="#FFFFFF",
+                font=("Arial", 9, "bold"),
+                state="normal" if prenda["tryable"] else "disabled",
+                command=lambda item=prenda: agregar_carro(item),
+            ).pack(fill="x", padx=7, pady=(0, 7))
+
+    if catalogo_offset < catalogo_total:
+        catalogo_siguiente_boton = ctk.CTkButton(
+            contenido_catalogo,
+            text=f"Cargar más ({catalogo_offset}/{catalogo_total})",
+            command=lambda: cargar_catalogo(catalogo_offset),
+        )
+        catalogo_siguiente_boton.pack(fill="x", padx=10, pady=10)
 
 
 def desplegar_categoria(boton, panel):
@@ -1391,115 +1893,6 @@ def desplegar_categoria(boton, panel):
     else:
         panel.pack(fill="x", padx=5, pady=5)
         boton.configure(text="⌃")
-
-
-for categoria, prendas in ropas.items():
-
-    bloque = ctk.CTkFrame(
-        contenido_catalogo,
-        fg_color="transparent",
-        corner_radius=14
-    )
-    bloque.pack(fill="x", padx=8, pady=5)
-
-    # Encabezado de categoría con controles adaptativos al tema.
-    fila = ctk.CTkFrame(
-        bloque,
-        fg_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
-        corner_radius=12
-    )
-    fila.pack(fill="x")
-
-    etiqueta_categoria = ctk.CTkLabel(
-        fila,
-        text=categoria,
-        text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
-        font=("Arial", 12, "bold"),
-        anchor="w"
-    )
-    etiqueta_categoria.pack(side="left", padx=12, pady=9, fill="x", expand=True)
-
-    # Panel de prendas debajo del nombre.
-    panel = ctk.CTkFrame(
-        bloque,
-        fg_color="transparent",
-        corner_radius=12
-    )
-
-    boton = ctk.CTkButton(
-        fila,
-        text="⌄",
-        width=34,
-        height=30,
-        corner_radius=9,
-        fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
-        hover_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
-        text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
-        command=lambda b=None, p=None: None
-    )
-    boton.pack(side="right", padx=7, pady=5)
-
-    boton.configure(
-        command=lambda b=boton, p=panel:
-        desplegar_categoria(b, p)
-    )
-
-    etiqueta_categoria.bind(
-        "<Button-1>",
-        lambda _evento, b=boton, p=panel: desplegar_categoria(b, p)
-    )
-
-    # Las prendas se distribuyen en dos columnas; al completar el ancho,
-    # continúan automáticamente en una fila inferior.
-    panel.grid_columnconfigure(0, weight=1, uniform=f"{categoria}_tarjetas")
-    panel.grid_columnconfigure(1, weight=1, uniform=f"{categoria}_tarjetas")
-
-    for indice_prenda, (nombre, color) in enumerate(prendas):
-        columna = indice_prenda % 2
-        fila_prenda = indice_prenda // 2
-
-        tarjeta = ctk.CTkFrame(
-            panel,
-            fg_color=(TEMAS["claro"]["superficie"], TEMAS["oscuro"]["superficie"]),
-            corner_radius=14,
-            border_width=1,
-            border_color=(TEMAS["claro"]["columnas"], TEMAS["oscuro"]["columnas"]),
-            height=142
-        )
-        tarjeta.grid(
-            row=fila_prenda,
-            column=columna,
-            sticky="nsew",
-            padx=4,
-            pady=5
-        )
-        tarjeta.grid_propagate(False)
-
-        muestra = tk.Frame(tarjeta, bg=color, width=55, height=48)
-        muestra._preservar_color_fondo = True
-        muestra.pack(padx=5, pady=(7, 3))
-        muestra.pack_propagate(False)
-
-        ctk.CTkLabel(
-            tarjeta,
-            text=nombre,
-            text_color=(TEMAS["claro"]["texto"], TEMAS["oscuro"]["texto"]),
-            font=("Arial", 9, "bold"),
-            wraplength=125
-        ).pack(fill="x", padx=5, pady=(2, 5))
-
-        ctk.CTkButton(
-            tarjeta,
-            text="Agregar",
-            height=30,
-            corner_radius=11,
-            border_width=0,
-            fg_color="#6D28D9",
-            hover_color="#5520B5",
-            text_color="#FFFFFF",
-            font=("Arial", 9, "bold"),
-            command=lambda n=nombre: agregar_carro(n)
-        ).pack(fill="x", padx=7, pady=(0, 7))
 
 
 # ==========================================
@@ -1517,5 +1910,8 @@ except (FileNotFoundError, OSError) as error:
 
 # Aplicar la paleta oficial desde el primer arranque.
 aplicar_tema("claro")
+
+ventana.after(100, procesar_resultados_api)
+ventana.after(150, iniciar_sesion_backend)
 
 ventana.mainloop()
