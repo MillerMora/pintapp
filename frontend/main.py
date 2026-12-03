@@ -989,7 +989,6 @@ def actualizar_camara():
                 )
                 cv2.circle(frame_rgb, punto, 4, (255, 0, 0), -1)
 
-    imagen = Image.fromarray(frame_rgb)
     ancho = max(camara.winfo_width(), 1)
     alto = max(camara.winfo_height(), 1)
 
@@ -1028,6 +1027,7 @@ def actualizar_camara():
             cv2.LINE_AA,
         )
 
+    imagen = Image.fromarray(frame_rgb)
     imagen.thumbnail((ancho, alto), Image.Resampling.LANCZOS)
     imagen_camara = ImageTk.PhotoImage(imagen)
     texto_camara.config(image=imagen_camara, text="")
