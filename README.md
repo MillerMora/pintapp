@@ -34,19 +34,45 @@ proveedor de IA no obliga a tocar el resto del backend.
 
 ## Instalación y ejecución
 
-Todos los comandos se ejecutan **desde la raíz del repositorio**:
+El backend requiere **Python 3.14 o superior**. Ejecuta los comandos desde la **raíz
+del repositorio**.
+
+**Windows (PowerShell):**
+
+```powershell
+py -3.14 -m venv backend\.venv
+.\backend\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+```
+
+**Linux:**
 
 ```bash
-# 1. Entorno virtual + dependencias
-python -m venv backend/.venv
-source backend/.venv/bin/activate        # Windows: backend\.venv\Scripts\activate
-pip install -r backend/requirements.txt
+python3.14 -m venv backend/.venv
+source backend/.venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r backend/requirements.txt
+```
 
-# 2. Configuración (obligatoria: base de datos y clave de la IA)
-cp backend/.env.example backend/.env     # Windows: copy backend\.env.example backend\.env
-#    edita backend/.env: PINTAPP_DB_USER, PINTAPP_DB_PASSWORD y PINTAPP_GEMINI_API_KEY
+Configura `backend/.env` con los datos obligatorios de la base de datos y la clave de
+la IA. Si el archivo aún no existe, créalo desde la plantilla:
 
-# 3. Levantar el servidor  ->  http://127.0.0.1:8000/
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Edita `backend/.env` y define `PINTAPP_DB_USER`, `PINTAPP_DB_PASSWORD` y
+`PINTAPP_GEMINI_API_KEY`. Para iniciar el servidor en `http://127.0.0.1:8000/`:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m backend.main
+```
+
+```bash
 python -m backend.main
 ```
 
@@ -63,23 +89,18 @@ Si usas `uv`, el equivalente es `uv sync --project backend` y `uv run --project 
 
 ### Cliente de escritorio
 
-El frontend está preparado para **Python 3.14**. Versiones fijadas en `requirements.txt`:
+El frontend requiere **Python 3.14** y estas dependencias, fijadas en el
+[`requirements.txt`](./requirements.txt):
 
-```text
-Pillow==12.3.0
-mediapipe==1.2.3
-opencv-contrib-python==5.1.0.95
-customtkinter==6.0.0
-```
+| Paquete | Versión | Uso |
+|---|---:|---|
+| Pillow | 12.3.0 | Mostrar y preparar imágenes |
+| MediaPipe | 1.2.3 | Detección de pose |
+| opencv-contrib-python | 5.1.0.95 | Acceso a la cámara y procesamiento de video |
+| CustomTkinter | 6.0.0 | Controles de la interfaz |
 
-Para instalar **solo CustomTkinter** dentro del entorno virtual activo:
-
-```bash
-python -m pip install customtkinter==6.0.0
-```
-
-Para instalar todas las dependencias y ejecutar el frontend, usa una terminal desde la raíz del repositorio. El
-backend debe estar iniciado en otra terminal.
+Ejecuta los comandos desde la **raíz del repositorio**. Usa Python 3.14 en ambos
+sistemas y deja el backend iniciado en otra terminal antes de abrir el cliente.
 
 **Windows (PowerShell):**
 
@@ -87,20 +108,28 @@ backend debe estar iniciado en otra terminal.
 py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe frontend\main.py
+.\.venv\Scripts\python.exe -m frontend.main
 ```
 
-**Linux/macOS:**
+**Linux:**
 
 ```bash
 python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python frontend/main.py
+python -m frontend.main
 ```
 
-En Debian/Ubuntu, si Python informa que no encuentra `tkinter`, instálalo con `sudo apt install python3-tk`.
+En Debian/Ubuntu, instala Tkinter si no está disponible:
+
+```bash
+sudo apt update
+sudo apt install python3-tk
+```
+
+El paquete de Tkinter debe corresponder a la versión de Python usada por el entorno
+virtual. Puedes comprobar su disponibilidad con `python -m tkinter`.
 
 El cliente se conecta a `http://127.0.0.1:8000` por defecto. Para otro host, define
 `PINTAPP_API_URL` antes de iniciarlo. Al abrirse, crea una sesión y solicita el consentimiento para usar la foto;
